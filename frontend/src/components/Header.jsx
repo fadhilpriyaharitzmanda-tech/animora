@@ -107,8 +107,13 @@ export default function Header({
                             </button>
                             <button
                                 type="button"
-                                onClick={onOpenExperts}
-                                className="text-[14px] font-medium text-[#595959] transition-colors hover:text-[#111111]"
+                                onClick={() => onNavigate('experts')}
+                                aria-current={activePage === 'experts' ? 'page' : undefined}
+                                className={`text-[14px] transition-colors ${
+                                    activePage === 'experts'
+                                        ? 'font-semibold text-[#111111] underline underline-offset-4'
+                                        : 'font-medium text-[#595959] hover:text-[#111111]'
+                                }`}
                             >
                                 Pakar
                             </button>

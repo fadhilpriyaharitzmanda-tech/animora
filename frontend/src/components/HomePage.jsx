@@ -7,6 +7,7 @@ export default function HomePage({
     products,
     experts,
     onNavigateCatalog,
+    onNavigateExperts,
     onSelectCategoryAndGo,
     onOpenAiScan,
     onOpenProduct,
@@ -86,7 +87,7 @@ export default function HomePage({
                             </button>
                             <button
                                 type="button"
-                                onClick={() => onOpenExpert(experts[0], 'chat')}
+                                onClick={onNavigateExperts}
                                 className="text-left whitespace-nowrap hover:underline underline-offset-4"
                             >
                                 Konsultasi Pakar
@@ -348,55 +349,67 @@ export default function HomePage({
                             );
                         })}
 
-                    {activeTab === 'experts' &&
-                        experts.map((expert) => (
-                            <article
-                                key={expert.id}
-                                className="grid grid-cols-1 items-center gap-6 rounded-2xl border border-[#E5E5E5] bg-white p-5 md:grid-cols-[210px_1fr_210px_220px] md:p-6"
-                            >
-                                <div className="flex aspect-[4/3] w-full items-center justify-center rounded-xl bg-[#EAECEF] text-[24px] font-semibold text-[#111111]">
-                                    {expert.name
-                                        .split(' ')
-                                        .slice(0, 2)
-                                        .map((w) => w[0])
-                                        .join('')}
-                                </div>
-                                <div>
-                                    <p className="text-[12px] font-medium uppercase tracking-wider text-[#595959]">
-                                        {expert.specialty}
-                                    </p>
-                                    <h3 className="mt-1 text-[17px] font-semibold text-[#111111]">{expert.name}</h3>
-                                    <p className="mt-2 line-clamp-2 text-[14px] leading-relaxed text-[#595959]">
-                                        {expert.bio}
-                                    </p>
-                                </div>
-                                <div className="border-t border-[#F0F0F0] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
-                                    <p className="text-[19px] font-semibold text-[#111111]">
-                                        {formatRupiah(expert.chatRate)}
-                                        <span className="text-[13px] font-normal text-[#595959]">/sesi</span>
-                                    </p>
-                                    <p className="mt-1 text-[12px] text-[#595959]">Hire: {formatRupiah(expert.hireRate)}</p>
-                                    <p className="mt-2 text-[12px] text-[#595959]">{expert.schedule}</p>
-                                </div>
-                                <div className="flex flex-col gap-2.5 md:border-l md:border-[#F0F0F0] md:pl-6">
-                                    <button
-                                        type="button"
-                                        onClick={() => onOpenExpert(expert, 'chat')}
-                                        className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
-                                    >
-                                        <ChatIcon className="h-3.5 w-3.5" />
-                                        <span>Konsultasi Chat</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => onOpenExpert(expert, 'hire')}
-                                        className="min-h-[40px] w-full rounded-full border border-[#E5E5E5] bg-white px-4 py-1.5 text-[13px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
-                                    >
-                                        Hire Pakar
-                                    </button>
-                                </div>
-                            </article>
-                        ))}
+                    {activeTab === 'experts' && (
+                        <>
+                            {experts.slice(0, 3).map((expert) => (
+                                <article
+                                    key={expert.id}
+                                    className="grid grid-cols-1 items-center gap-6 rounded-2xl border border-[#E5E5E5] bg-white p-5 md:grid-cols-[210px_1fr_210px_220px] md:p-6"
+                                >
+                                    <div className="flex aspect-[4/3] w-full items-center justify-center rounded-xl bg-[#EAECEF] text-[24px] font-semibold text-[#111111]">
+                                        {expert.name
+                                            .split(' ')
+                                            .slice(0, 2)
+                                            .map((w) => w[0])
+                                            .join('')}
+                                    </div>
+                                    <div>
+                                        <p className="text-[12px] font-medium uppercase tracking-wider text-[#595959]">
+                                            {expert.specialty}
+                                        </p>
+                                        <h3 className="mt-1 text-[17px] font-semibold text-[#111111]">{expert.name}</h3>
+                                        <p className="mt-2 line-clamp-2 text-[14px] leading-relaxed text-[#595959]">
+                                            {expert.bio}
+                                        </p>
+                                    </div>
+                                    <div className="border-t border-[#F0F0F0] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+                                        <p className="text-[19px] font-semibold text-[#111111]">
+                                            {formatRupiah(expert.chatRate)}
+                                            <span className="text-[13px] font-normal text-[#595959]">/sesi</span>
+                                        </p>
+                                        <p className="mt-1 text-[12px] text-[#595959]">Hire: {formatRupiah(expert.hireRate)}</p>
+                                        <p className="mt-2 text-[12px] text-[#595959]">{expert.schedule}</p>
+                                    </div>
+                                    <div className="flex flex-col gap-2.5 md:border-l md:border-[#F0F0F0] md:pl-6">
+                                        <button
+                                            type="button"
+                                            onClick={() => onOpenExpert(expert, 'chat')}
+                                            className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
+                                        >
+                                            <ChatIcon className="h-3.5 w-3.5" />
+                                            <span>Konsultasi Chat</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => onOpenExpert(expert, 'hire')}
+                                            className="min-h-[40px] w-full rounded-full border border-[#E5E5E5] bg-white px-4 py-1.5 text-[13px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
+                                        >
+                                            Hire Pakar
+                                        </button>
+                                    </div>
+                                </article>
+                            ))}
+                            <div className="flex justify-center pt-2">
+                                <button
+                                    type="button"
+                                    onClick={onNavigateExperts}
+                                    className="inline-flex min-h-[42px] items-center justify-center rounded-full border border-[#E5E5E5] bg-white px-6 py-2 text-[13px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
+                                >
+                                    Lihat Semua {experts.length} Ahli Pakar &amp; Filter Keahlian
+                                </button>
+                            </div>
+                        </>
+                    )}
                 </div>
 
                 <div className="mt-9 flex justify-center">

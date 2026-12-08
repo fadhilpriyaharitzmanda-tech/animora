@@ -177,10 +177,10 @@ export function NavDrawer({
                         <button
                             type="button"
                             onClick={() => {
+                                onNavigate('experts');
                                 onClose();
-                                onOpenExperts();
                             }}
-                            className={navItemClass(false)}
+                            className={navItemClass(activePage === 'experts')}
                         >
                             <span>Ahli Pakar Hewan</span>
                         </button>

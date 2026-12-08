@@ -5,6 +5,7 @@ import Header from './components/Header';
 import HomePage from './components/HomePage';
 import CatalogPage from './components/CatalogPage';
 import EducationPage from './components/EducationPage';
+import ExpertsPage from './components/ExpertsPage';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import MoraAiPage from './components/MoraAiPage';
@@ -26,6 +27,7 @@ function resolvePageFromPath(pathname) {
     if (clean === '/register') return 'register';
     if (clean === '/katalog') return 'catalog';
     if (clean === '/edukasi') return 'education';
+    if (clean === '/pakar') return 'experts';
     if (clean === '/ai-scan') return 'ai-scan';
     if (clean === '/seller/dashboard') return 'seller-dashboard';
     return 'home';
@@ -85,6 +87,7 @@ export default function App() {
     const navigateToPage = (page) => {
         if (page === 'catalog') navigateToPath('/katalog');
         else if (page === 'education') navigateToPath('/edukasi');
+        else if (page === 'experts') navigateToPath('/pakar');
         else if (page === 'ai-scan') navigateToPath('/ai-scan');
         else if (page === 'seller-dashboard') navigateToPath('/seller/dashboard');
         else if (page === 'login') navigateToPath('/login');
@@ -299,9 +302,7 @@ export default function App() {
                     onNavigate={navigateToPage}
                     onOpenMenu={() => setMenuOpen(true)}
                     onOpenAiScan={() => openMoraAiPage(null)}
-                    onOpenExperts={() =>
-                        setExpertState({ open: true, expert: null, mode: 'chat', attachedScanLabel: '' })
-                    }
+                    onOpenExperts={() => navigateToPath('/pakar')}
                     onOpenCart={() => setCartOpen(true)}
                     onOpenLogin={() => navigateToPath('/login')}
                     onLogout={() => {
@@ -387,6 +388,7 @@ export default function App() {
                                 products={products}
                                 experts={experts}
                                 onNavigateCatalog={() => navigateToPath('/katalog')}
+                                onNavigateExperts={() => navigateToPath('/pakar')}
                                 onSelectCategoryAndGo={handleSelectCategoryAndGo}
                                 onOpenAiScan={(preset) => openMoraAiPage(preset)}
                                 onOpenProduct={(prod) => setActiveProduct(prod)}
@@ -396,6 +398,15 @@ export default function App() {
                                 }
                                 wishlistIds={wishlistIds}
                                 onToggleWishlist={handleToggleWishlist}
+                            />
+                        ) : activePage === 'experts' ? (
+                            <ExpertsPage
+                                experts={experts}
+                                currentUser={currentUser}
+                                onOpenExpertAction={(expert, mode) =>
+                                    setExpertState({ open: true, expert, mode, attachedScanLabel: '' })
+                                }
+                                onOpenMoraAi={() => openMoraAiPage(null)}
                             />
                         ) : activePage === 'education' ? (
                             <EducationPage
@@ -554,14 +565,7 @@ export default function App() {
 
                                     <button
                                         type="button"
-                                        onClick={() =>
-                                            setExpertState({
-                                                open: true,
-                                                expert: null,
-                                                mode: 'chat',
-                                                attachedScanLabel: '',
-                                            })
-                                        }
+                                        onClick={() => navigateToPath('/pakar')}
                                         className="group block w-full text-left"
                                     >
                                         <div className="flex items-center gap-2.5">
@@ -613,9 +617,7 @@ export default function App() {
                 onNavigate={navigateToPage}
                 onNavigatePath={navigateToPath}
                 onOpenAiScan={() => openMoraAiPage(null)}
-                onOpenExperts={() =>
-                    setExpertState({ open: true, expert: null, mode: 'chat', attachedScanLabel: '' })
-                }
+                onOpenExperts={() => navigateToPath('/pakar')}
                 onOpenRoles={() => setRolesOpen(true)}
                 onOpenCart={() => setCartOpen(true)}
                 cartCount={cartCount}
