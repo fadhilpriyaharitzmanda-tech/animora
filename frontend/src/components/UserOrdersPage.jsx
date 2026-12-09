@@ -28,6 +28,20 @@ const STATUS_LABEL = {
     dibatalkan: 'Dibatalkan',
 };
 
+function formatDisplayDate(value) {
+    if (!value) return '';
+    if (typeof value === 'string' && !value.includes('T')) return value;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    return date.toLocaleString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
 export default function UserOrdersPage({
     orders,
     aiHistory,
@@ -68,6 +82,7 @@ export default function UserOrdersPage({
         if (!disputeTarget || !disputeReason.trim()) return;
         if (onSubmitDispute) {
             onSubmitDispute({
+                storeOrderId: disputeTarget.storeOrder.id,
                 orderNumber: disputeTarget.orderNumber,
                 invoiceCode: disputeTarget.storeOrder.invoiceCode,
                 storeName: disputeTarget.storeOrder.storeName,
@@ -237,7 +252,7 @@ export default function UserOrdersPage({
                                                 </span>
                                             </div>
                                             <p className="mt-1 text-[12px] text-[#595959]">
-                                                {order.createdAt} · {order.paymentMethod}
+                                                {formatDisplayDate(order.createdAt)} · {order.paymentMethod}
                                             </p>
                                         </div>
 
@@ -389,7 +404,7 @@ export default function UserOrdersPage({
                                         <div className="flex flex-wrap items-start justify-between gap-2">
                                             <div>
                                                 <p className="text-[11.5px] font-medium text-[#595959]">
-                                                    {scan.createdAt} · {scan.petType}
+                                                    {formatDisplayDate(scan.createdAt)} · {scan.petType}
                                                 </p>
                                                 <h2 className="mt-0.5 text-[17px] font-bold text-[#111111]">
                                                     {scan.title}

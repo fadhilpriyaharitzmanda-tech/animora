@@ -1,6 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatRupiah } from '../data/animoraData';
 import {
+    createSellerProductApi,
+    fetchCatalogFilters,
+    fetchSellerDashboardApi,
+    hasAuthToken,
+    processSellerOrderApi,
+    shipSellerOrderApi,
+    updateSellerStoreApi,
+} from '../services/api';
+import {
     ArrowLeftIcon,
     BagIcon,
     BellIcon,
@@ -446,18 +455,73 @@ function StatusDonutChart({ segments, totalCount }) {
     );
 }
 
+const BACKEND_STATUS_TO_UI = {
+    menunggu_pembayaran: 'Baru',
+    diproses: 'Dikemas',
+    dikirim: 'Dikirim',
+    selesai: 'Selesai',
+    dibatalkan: 'Dibatalkan',
+};
+
+function mapStoreOrderToUi(so) {
+    const items = Array.isArray(so?.items) ? so.items : [];
+    const firstItem = items[0] || null;
+    const totalQty = items.reduce((sum, item) => sum + (Number(item.qty) || 1), 0);
+    const buyerName = so?.buyerName || 'Pembeli Animora';
+    const initials = buyerName
+        .split(' ')
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase();
+
+    let formattedDate = 'Hari ini';
+    if (so?.createdAt) {
+        const parsed = new Date(so.createdAt);
+        if (!Number.isNaN(parsed.getTime())) {
+            formattedDate = parsed.toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+            });
+        }
+    }
+
+    return {
+        id: so?.invoiceCode || String(so?.id || ''),
+        storeOrderId: typeof so?.id === 'number' ? so.id : null,
+        productName:
+            items.length > 1
+                ? `${firstItem?.name || 'Pesanan Toko'} (+${items.length - 1} lainnya)`
+                : firstItem?.name || so?.invoiceCode || 'Pesanan Toko',
+        qty: totalQty || 1,
+        buyerName,
+        initials: initials || 'PA',
+        petType: firstItem?.petType || 'Hewan Peliharaan',
+        total: Number(so?.subtotal || 0) + Number(so?.shippingCost || 0),
+        date: formattedDate,
+        status: BACKEND_STATUS_TO_UI[so?.status] || 'Baru',
+        tracking: so?.trackingNumber || '',
+        courierName: so?.courierName || 'JNE Reguler',
+    };
+}
+
 export default function SellerDashboardPage({
     allProducts,
     pendingMedicines = [],
+    catalogFilters = null,
     currentUser,
     onAddSellerProduct,
     onSubmitMedicineForReview,
+    onRefreshCatalog,
     onNavigatePath,
     onLogout,
 }) {
     const isMedicineSeller = currentUser?.role === 'medicine_seller';
+    const [apiVerificationStatus, setApiVerificationStatus] = useState(null);
     const pharmacyVerificationStatus = isMedicineSeller
-        ? currentUser?.verificationStatus || 'verified'
+        ? apiVerificationStatus || currentUser?.verificationStatus || 'verified'
         : 'verified';
     const isPharmacyVerified = pharmacyVerificationStatus === 'verified';
 
@@ -468,6 +532,9 @@ export default function SellerDashboardPage({
     const [activityPeriod, setActivityPeriod] = useState('30d'); // '30d' | '7d'
     const [orders, setOrders] = useState(INITIAL_ORDERS);
     const [orderStatusFilter, setOrderStatusFilter] = useState('Semua');
+    const [orderActionNotice, setOrderActionNotice] = useState('');
+    const [apiStoreProducts, setApiStoreProducts] = useState(null);
+    const [resolvedFilters, setResolvedFilters] = useState(catalogFilters);
     const [timelines, setTimelines] = useState(INITIAL_TIMELINES);
     const [timelineOffset, setTimelineOffset] = useState(0);
     const [notifOpen, setNotifOpen] = useState(false);
@@ -519,10 +586,66 @@ export default function SellerDashboardPage({
         currentUser?.vetSupervisor || 'drh. Nadia Larasati'
     );
     const [labelImageName, setLabelImageName] = useState('');
+    const [labelImageFile, setLabelImageFile] = useState(null);
     const [activeIngredients, setActiveIngredients] = useState('');
     const [dosageInstruction, setDosageInstruction] = useState('');
     const [medicineWarnings, setMedicineWarnings] = useState('');
     const [addProdError, setAddProdError] = useState('');
+    const [isSavingProduct, setIsSavingProduct] = useState(false);
+
+    useEffect(() => {
+        if (catalogFilters?.categories?.length > 0) {
+            setResolvedFilters(catalogFilters);
+        }
+    }, [catalogFilters]);
+
+    useEffect(() => {
+        let active = true;
+        if (!hasAuthToken()) return undefined;
+
+        Promise.all([
+            fetchSellerDashboardApi(),
+            catalogFilters?.categories?.length ? Promise.resolve({ data: catalogFilters }) : fetchCatalogFilters(),
+        ]).then(([dashRes, filterRes]) => {
+            if (!active) return;
+            if (filterRes?.data) {
+                setResolvedFilters(filterRes.data);
+            }
+            if (dashRes.ok && dashRes.data) {
+                const { store, products, orders: apiOrders } = dashRes.data;
+                if (store) {
+                    setStoreProfile((prev) => ({
+                        ...prev,
+                        name: store.name || prev.name,
+                        city: store.city || prev.city,
+                        licenseNumber: store.licenseNumber || prev.licenseNumber,
+                        vetSupervisor: store.vetSupervisor || prev.vetSupervisor,
+                    }));
+                    if (store.verificationStatus) {
+                        setApiVerificationStatus(store.verificationStatus);
+                    }
+                    if (store.vetSupervisor) {
+                        setVerifiedDoctorName(store.vetSupervisor);
+                    }
+                }
+                if (Array.isArray(products)) {
+                    setApiStoreProducts(
+                        products.map((p) => ({
+                            ...p,
+                            approvalStatus: p.approvalStatus || p.doctorLabel?.approvalStatus,
+                        }))
+                    );
+                }
+                if (Array.isArray(apiOrders)) {
+                    setOrders(apiOrders.map(mapStoreOrderToUi));
+                }
+            }
+        });
+
+        return () => {
+            active = false;
+        };
+    }, []);
 
     useEffect(() => {
         const onKey = (e) => {
@@ -542,6 +665,9 @@ export default function SellerDashboardPage({
 
     // Role-based catalog filtering: Penjual umum dilarang keras melihat/mengelola obat; Penjual Obat mengelola obat + pendamping
     const sellerProducts = useMemo(() => {
+        if (apiStoreProducts !== null) {
+            return apiStoreProducts;
+        }
         if (isMedicineSeller) {
             const approvedMeds = allProducts.filter((p) => p.isMedicine);
             const queued = pendingMedicines.map((m) => ({
@@ -559,16 +685,16 @@ export default function SellerDashboardPage({
             return [...queued, ...approvedMeds];
         }
         return allProducts.filter((p) => !p.isMedicine);
-    }, [allProducts, isMedicineSeller, pendingMedicines]);
+    }, [apiStoreProducts, allProducts, isMedicineSeller, pendingMedicines]);
 
     const filteredProducts = useMemo(() => {
         if (!searchQuery.trim()) return sellerProducts;
         const q = searchQuery.toLowerCase();
         return sellerProducts.filter(
             (p) =>
-                p.name.toLowerCase().includes(q) ||
-                p.category.toLowerCase().includes(q) ||
-                p.petType.toLowerCase().includes(q)
+                (p.name || '').toLowerCase().includes(q) ||
+                (p.category || '').toLowerCase().includes(q) ||
+                (p.petType || '').toLowerCase().includes(q)
         );
     }, [sellerProducts, searchQuery]);
 
@@ -578,9 +704,9 @@ export default function SellerDashboardPage({
             if (!searchQuery.trim()) return true;
             const q = searchQuery.toLowerCase();
             return (
-                o.id.toLowerCase().includes(q) ||
-                o.buyerName.toLowerCase().includes(q) ||
-                o.productName.toLowerCase().includes(q)
+                String(o.id || '').toLowerCase().includes(q) ||
+                (o.buyerName || '').toLowerCase().includes(q) ||
+                (o.productName || '').toLowerCase().includes(q)
             );
         });
     }, [orders, orderStatusFilter, searchQuery]);
@@ -636,7 +762,47 @@ export default function SellerDashboardPage({
         return Array.from(map.values());
     }, [orders]);
 
-    const handleAdvanceOrder = (orderId) => {
+    const handleAdvanceOrder = async (orderId) => {
+        const target = orders.find((o) => o.id === orderId);
+        if (!target) return;
+
+        setOrderActionNotice('');
+
+        if (hasAuthToken() && typeof target.storeOrderId === 'number') {
+            if (target.status === 'Baru') {
+                const res = await processSellerOrderApi(target.storeOrderId);
+                if (!res.ok) {
+                    setOrderActionNotice(res.message || 'Gagal memproses pesanan ini.');
+                    return;
+                }
+                const mapped = res.data ? mapStoreOrderToUi(res.data) : { ...target, status: 'Dikemas' };
+                setOrders((prev) => prev.map((o) => (o.id === orderId ? mapped : o)));
+                setOrderActionNotice(`Pesanan ${orderId} dipindahkan ke status Dikemas.`);
+                return;
+            }
+            if (target.status === 'Dikemas') {
+                const resi = `ANM-${Math.floor(100000 + Math.random() * 900000)}`;
+                const res = await shipSellerOrderApi(target.storeOrderId, {
+                    courierName: target.courierName || 'JNE Reguler',
+                    trackingNumber: resi,
+                });
+                if (!res.ok) {
+                    setOrderActionNotice(res.message || 'Gagal menyimpan resi pengiriman.');
+                    return;
+                }
+                const mapped = res.data
+                    ? mapStoreOrderToUi(res.data)
+                    : { ...target, status: 'Dikirim', tracking: resi };
+                setOrders((prev) => prev.map((o) => (o.id === orderId ? mapped : o)));
+                setOrderActionNotice(`Resi ${resi} tersimpan dan status menjadi Dikirim.`);
+                return;
+            }
+            if (target.status === 'Dikirim') {
+                setOrderActionNotice('Menunggu konfirmasi pesanan diterima oleh pembeli di halaman Pesanan Saya.');
+                return;
+            }
+        }
+
         setOrders((prev) =>
             prev.map((o) => {
                 if (o.id !== orderId) return o;
@@ -654,7 +820,7 @@ export default function SellerDashboardPage({
         );
     };
 
-    const handleCreateProduct = (e) => {
+    const handleCreateProduct = async (e) => {
         e.preventDefault();
         const isCreatingMedicine = newProdCategory === 'Obat Dokter';
 
@@ -684,6 +850,106 @@ export default function SellerDashboardPage({
             return;
         }
 
+        const visualByCategory = isCreatingMedicine
+            ? 'medicine-dropper'
+            : newProdCategory === 'Makanan'
+              ? newProdPet === 'Anjing'
+                  ? 'food-dog'
+                  : 'food-cat'
+              : newProdCategory === 'Aksesoris'
+                ? 'collar-sage'
+                : 'bed-linen';
+
+        const resolvedDesc =
+            newProdDesc.trim() ||
+            (isCreatingMedicine
+                ? `${newProdName.trim()} berlabel dokter hewan untuk ${newProdPet.toLowerCase()}.`
+                : `${newProdName.trim()} untuk kebutuhan harian ${newProdPet.toLowerCase()} dari ${storeProfile.name}.`);
+
+        if (hasAuthToken()) {
+            const categoryList = resolvedFilters?.categories || [];
+            const petList = resolvedFilters?.petTypes || [];
+            const matchedCat =
+                categoryList.find((c) => c.name.toLowerCase() === newProdCategory.toLowerCase()) ||
+                categoryList.find((c) => Boolean(c.is_medicine_category) === isCreatingMedicine) ||
+                categoryList[0];
+            const matchedPet =
+                petList.find((pt) => pt.name.toLowerCase() === newProdPet.toLowerCase()) ||
+                petList[0];
+
+            if (matchedCat?.id && matchedPet?.id) {
+                setIsSavingProduct(true);
+                setAddProdError('');
+                const apiPayload = {
+                    name: newProdName.trim(),
+                    category_id: matchedCat.id,
+                    pet_type_id: matchedPet.id,
+                    short_description: resolvedDesc.slice(0, 180),
+                    description: resolvedDesc,
+                    price: Math.max(100, Math.round(Number(newProdPrice))),
+                    stock: Math.max(0, Math.round(Number(newProdStock) || 10)),
+                    visual_key: visualByCategory,
+                    is_medicine: isCreatingMedicine,
+                    is_new: true,
+                };
+
+                if (isCreatingMedicine) {
+                    apiPayload.doctor_label_number = doctorLabelNumber.trim().toUpperCase();
+                    apiPayload.verified_doctor_name =
+                        verifiedDoctorName.trim() || 'drh. Penanggung Jawab';
+                    apiPayload.active_ingredients = activeIngredients.trim();
+                    apiPayload.dosage_instruction = dosageInstruction.trim();
+                    apiPayload.warnings = medicineWarnings.trim();
+                    if (labelImageFile instanceof File) {
+                        apiPayload.doctor_label_image = labelImageFile;
+                    }
+                }
+
+                const res = await createSellerProductApi(apiPayload);
+                setIsSavingProduct(false);
+
+                if (!res.ok) {
+                    setAddProdError(
+                        res.message || 'Gagal menyimpan produk ke server. Periksa kelengkapan data.'
+                    );
+                    return;
+                }
+
+                if (res.data) {
+                    const createdProduct = {
+                        ...res.data,
+                        approvalStatus:
+                            res.data.approvalStatus ||
+                            res.data.doctorLabel?.approvalStatus ||
+                            (isCreatingMedicine ? 'pending' : 'approved'),
+                    };
+                    setApiStoreProducts((prev) =>
+                        Array.isArray(prev) ? [createdProduct, ...prev] : [createdProduct]
+                    );
+                    if (!isCreatingMedicine && onAddSellerProduct) {
+                        onAddSellerProduct(createdProduct);
+                    }
+                    if (!isCreatingMedicine && onRefreshCatalog) {
+                        onRefreshCatalog();
+                    }
+                }
+
+                setNewProdName('');
+                setNewProdPrice('');
+                setNewProdDesc('');
+                setDoctorLabelNumber('');
+                setLabelImageName('');
+                setLabelImageFile(null);
+                setActiveIngredients('');
+                setDosageInstruction('');
+                setMedicineWarnings('');
+                setAddProdError('');
+                setAddProductOpen(false);
+                setActiveSection('products');
+                return;
+            }
+        }
+
         if (isCreatingMedicine && onSubmitMedicineForReview) {
             onSubmitMedicineForReview({
                 id: `ver-med-${Date.now()}`,
@@ -692,9 +958,7 @@ export default function SellerDashboardPage({
                 petType: newProdPet,
                 price: Number(newProdPrice),
                 stock: Number(newProdStock) || 10,
-                description:
-                    newProdDesc.trim() ||
-                    `${newProdName.trim()} berlabel dokter hewan untuk ${newProdPet.toLowerCase()}.`,
+                description: resolvedDesc,
                 doctorLabelNumber: doctorLabelNumber.trim().toUpperCase(),
                 verifiedDoctorName: verifiedDoctorName.trim() || 'drh. Penanggung Jawab',
                 labelImageName,
@@ -710,6 +974,7 @@ export default function SellerDashboardPage({
             setNewProdDesc('');
             setDoctorLabelNumber('');
             setLabelImageName('');
+            setLabelImageFile(null);
             setActiveIngredients('');
             setDosageInstruction('');
             setMedicineWarnings('');
@@ -719,22 +984,11 @@ export default function SellerDashboardPage({
             return;
         }
 
-        const visualByCategory =
-            newProdCategory === 'Makanan'
-                ? newProdPet === 'Anjing'
-                    ? 'food-dog'
-                    : 'food-cat'
-                : newProdCategory === 'Aksesoris'
-                  ? 'collar-sage'
-                  : 'bed-linen';
-
         const created = {
             id: `prod-seller-${Date.now()}`,
             slug: `produk-${Date.now()}`,
             name: newProdName.trim(),
-            description:
-                newProdDesc.trim() ||
-                `${newProdName.trim()} untuk kebutuhan harian ${newProdPet.toLowerCase()} dari ${storeProfile.name}.`,
+            description: resolvedDesc,
             price: Number(newProdPrice),
             category: newProdCategory,
             petType: newProdPet,
@@ -1571,6 +1825,12 @@ export default function SellerDashboardPage({
                                 </div>
                             </div>
 
+                            {orderActionNotice && (
+                                <p className="mt-3 rounded-xl bg-[#F5F5F5] px-3.5 py-2.5 text-[12px] font-medium text-[#111111]">
+                                    {orderActionNotice}
+                                </p>
+                            )}
+
                             {filteredOrders.length === 0 ? (
                                 <div className="py-12 text-center">
                                     <p className="text-[14px] font-semibold text-[#111111]">Belum ada pesanan cocok</p>
@@ -1959,8 +2219,22 @@ export default function SellerDashboardPage({
                                 <div className="rounded-2xl border border-[#EAEAEA] bg-white p-6 lg:sticky lg:top-20 lg:col-span-7">
                                     {activeSettingKey === 'profile' && (
                                         <form
-                                            onSubmit={(e) => {
+                                            onSubmit={async (e) => {
                                                 e.preventDefault();
+                                                if (hasAuthToken()) {
+                                                    const res = await updateSellerStoreApi({
+                                                        name: storeProfile.name,
+                                                        city: storeProfile.city,
+                                                        license_number: storeProfile.licenseNumber,
+                                                        vet_supervisor_name: storeProfile.vetSupervisor,
+                                                    });
+                                                    setSettingsNotice(
+                                                        res.ok
+                                                            ? res.message || 'Profil toko berhasil diperbarui di database.'
+                                                            : res.message || 'Gagal memperbarui profil toko.'
+                                                    );
+                                                    return;
+                                                }
                                                 setSettingsNotice('Profil toko berhasil diperbarui.');
                                             }}
                                             className="space-y-4"
@@ -2651,8 +2925,12 @@ export default function SellerDashboardPage({
                                         </span>
                                         <input
                                             type="file"
-                                            accept="image/*"
-                                            onChange={(e) => setLabelImageName(e.target.files?.[0]?.name || '')}
+                                            accept="image/*,.pdf"
+                                            onChange={(e) => {
+                                                const file = e.target.files?.[0] || null;
+                                                setLabelImageFile(file);
+                                                setLabelImageName(file?.name || '');
+                                            }}
                                             className="sr-only"
                                         />
                                     </label>

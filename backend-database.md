@@ -6,18 +6,26 @@ Dokumen ini merupakan cetak biru teknis (*blueprint*) untuk pengembangan backend
 
 ## 1. Kondisi Awal & Tujuan Arsitektur
 
-### 1.1. Kondisi Codebase Saat Ini
-Berdasarkan pengecekan pada direktori `backend/`:
-- **Framework & Runtime**: Laravel `^13.17` di atas PHP `^8.3` (`backend/composer.json`), terkonfigurasi untuk SQLite (pengembangan lokal) serta MySQL / MariaDB / PostgreSQL (produksi) pada `backend/config/database.php`.
-- **Migrasi Tersedia**: Baru memiliki tabel bawaan Laravel (`users`, `password_reset_tokens`, `sessions`, `cache`, `jobs`).
-- **API Saat Ini**: `backend/routes/api.php` saat ini baru menyediakan endpoint pratinjau/stub pada `AuthController` (`/login`, `/register`, `/admin/login`) dan `CatalogController` (`/health`, `/products`, `/products/{slug}`, `/experts`, `/ai-scan`, `/articles/{slug}/comments`) menggunakan data statis (*starter dataset*).
+### 1.1. Kondisi Codebase & Infrastruktur Target
+Berdasarkan pengecekan pada direktori `backend/` dan proyek cloud:
+- **Framework & Runtime**: Laravel `^13.17` di atas PHP `^8.3` (`backend/composer.json`).
+- **Database Target (Supabase)**: Proyek **Supabase `animora`** (`ref: jhlhxioqbosqwrswmfsn`, region `ap-southeast-1`, **PostgreSQL 17**) terkonfigurasi pada `backend/.env` dan `backend/config/database.php` (`DB_CONNECTION=pgsql`, `DB_SSLMODE=require`).
+- **Autentikasi Target**: Email/Password + **Google OAuth 2.0 via Google Cloud Console** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`) pada `backend/config/services.php`.
+- **API Saat Ini**: `backend/routes/api.php` saat ini masih menyediakan endpoint pratinjau/stub pada `AuthController` (`/login`, `/register`, `/admin/login`) dan `CatalogController` (`/health`, `/products`, `/products/{slug}`, `/experts`, `/ai-scan`, `/articles/{slug}/comments`) menggunakan data statis (*starter dataset*).
 
-### 1.2. Prinsip Desain Backend Target
-1. **API-First untuk SPA Terpisah**: Backend bertindak sebagai REST API murni (`/api/*`) yang melayani aplikasi React (`frontend/src/services/api.js`) menggunakan autentikasi token (**Laravel Sanctum** — ditambahkan saat tahap implementasi setelah persetujuan perubahan dependensi).
-2. **Pemisahan Ketat Peredaran Obat (`Zero-Trust Medicine Guard`)**: Penjual umum tidak dapat menyisipkan produk obat lewat manipulasi *payload* API karena validasi berlapis diterapkan pada *Middleware*, *FormRequest*, *Policy*, dan *Database Constraint*.
-3. **Konsistensi Nominal Mata Uang**: Seluruh nominal Rupiah (harga produk, tarif pakar, ongkos kirim, diskon, total transaksi) disimpan sebagai `unsignedBigInteger` dalam satuan Rupiah bulat untuk menghindari galat pembulatan *floating-point*.
-4. **Snapshot Data Transaksi**: Item pesanan menyimpan *snapshot* nama dan harga produk saat *checkout* agar histori transaksi tetap akurat meskipun penjual mengubah harga atau menonaktifkan produk di masa depan.
-5. **Privasi Media Medis & Dokumen Legalitas**: Dokumen izin apotek, STRV pakar, foto unggahan AI Scan, dan lampiran foto konsultasi disimpan di *disk* privat (`local` / S3 *private*), bukan di `public/storage`, dan hanya diakses melalui URL bertanda tangan (*signed URL*) yang lolos pemeriksaan *Policy*.
+### 1.2. Prinsip Desain Backend Target & Standar Supabase PostgreSQL
+1. **API-First untuk SPA Terpisah**: Backend bertindak sebagai REST API murni (`/api/*`) yang melayani aplikasi React (`frontend/src/services/api.js`) menggunakan autentikasi token (**Laravel Sanctum** atau *hashed Bearer API token* pada `api_tokens`).
+2. **Standar Koneksi Supabase Supavisor Pooler**:
+   - **Session Mode (`port 5432`)**: Digunakan untuk `php artisan migrate`, transaksi jangka pendek dengan *advisory lock*, dan *prepared statements* standar.
+   - **Transaction Mode (`port 6543`)**: Digunakan untuk trafik API produksi berskala besar dengan mengaktifkan `DB_PGSQL_EMULATE_PREPARES=true` (`\PDO::ATTR_EMULATE_PREPARES => true` pada `config/database.php`) agar *prepared statements* tidak bentrok antar koneksi pooler.
+3. **Konvensi Skema & Keamanan Supabase PostgreSQL**:
+   - Gunakan identifier `snake_case` huruf kecil seluruhnya, primary key `bigint`, timestamp `timestamptz` (`$table->timestampsTz()`), kolom JSON sebagai `jsonb` bila butuh indeks GIN, serta **wajib membuat index pada seluruh kolom foreign key** (PostgreSQL tidak mengindeks FK secara otomatis).
+   - **Row Level Security (RLS) pada Schema `public`**: Aktifkan `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;` pada seluruh tabel di schema `public` agar kunci publik Supabase (`sb_publishable_...` / `anon`) tidak pernah bisa membaca data sensitif melalui Data API (PostgREST), sementara koneksi backend Laravel mengakses PostgreSQL melalui akun server terkontrol.
+4. **Google Cloud Console OAuth 2.0 (Non-Admin Only)**: Login Google menautkan `google_id` pada tabel `users`, memvalidasi `email_verified === true` dari Google, dan **diblokir untuk role `admin`** (portal `/admin/login` tetap wajib kredensial internal).
+5. **Pemisahan Ketat Peredaran Obat (`Zero-Trust Medicine Guard`)**: Penjual umum tidak dapat menyisipkan produk obat lewat manipulasi *payload* API karena validasi berlapis diterapkan pada *Middleware*, *FormRequest*, *Policy*, dan *Database Constraint*.
+6. **Konsistensi Nominal Mata Uang**: Seluruh nominal Rupiah disimpan sebagai `bigint` (`unsignedBigInteger` / `BIGINT CHECK >= 0` di Postgres) dalam satuan Rupiah bulat untuk menghindari galat pembulatan *floating-point*.
+7. **Snapshot Data Transaksi**: Item pesanan menyimpan *snapshot* nama dan harga produk saat *checkout* agar histori transaksi tetap akurat meskipun penjual mengubah harga atau menonaktifkan produk di masa depan.
+8. **Privasi Media Medis & Dokumen Legalitas**: Dokumen izin apotek, STRV pakar, foto unggahan AI Scan, dan lampiran foto konsultasi disimpan di *disk* privat (`local` / Supabase Storage bucket *private*), bukan di `public/storage`, dan hanya diakses melalui URL bertanda tangan (*signed URL*) yang lolos pemeriksaan *Policy*.
 
 ---
 
@@ -112,22 +120,26 @@ Menyimpan seluruh akun dengan 5 role utama (`user`, `admin`, `seller`, `medicine
 
 | Kolom | Tipe & Atribut | Keterangan & Constraint |
 | :--- | :--- | :--- |
-| `id` | `bigint unsigned` PK | Primary key auto-increment |
-| `name` | `string(120)` | Nama lengkap pengguna |
-| `email` | `string(150)` UNIQUE | Email login unik |
-| `email_verified_at` | `timestamp` NULL | Waktu verifikasi email |
-| `password` | `string` | Hash bcrypt/argon2 |
-| `role` | `string(30)` INDEX | `user`, `admin`, `seller`, `medicine_seller`, `expert` (default: `user`) |
-| `avatar_path` | `string(255)` NULL | Path foto profil |
-| `phone` | `string(30)` NULL | Nomor telepon aktif |
-| `city` | `string(80)` NULL | Kota domisili |
-| `pet_focus` | `string(50)` NULL | Hewan peliharaan utama (saat registrasi User) |
+| `id` | `bigint` PK | Primary key (`generated by default as identity`) |
+| `name` | `text` / `varchar(120)` | Nama lengkap pengguna |
+| `email` | `varchar(150)` UNIQUE | Email login unik |
+| `email_verified_at` | `timestamptz` NULL | Waktu verifikasi email (otomatis terisi saat login Google terverifikasi) |
+| `password` | `string` NULL | Hash bcrypt/argon2 (`nullable` bagi pengguna yang mendaftar lewat Google) |
+| `google_id` | `varchar(120)` UNIQUE NULL | Sub ID unik akun Google Cloud Console OAuth |
+| `auth_provider` | `varchar(20)` | `email` atau `google` (default: `email`) |
+| `google_avatar_url` | `text` NULL | URL foto profil bawaan Google jika belum unggah avatar sendiri |
+| `role` | `varchar(30)` INDEX | `user`, `admin`, `seller`, `medicine_seller`, `expert` (default: `user`) |
+| `avatar_path` | `varchar(255)` NULL | Path foto profil unggahan |
+| `phone` | `varchar(30)` NULL | Nomor telepon aktif |
+| `city` | `varchar(80)` NULL | Kota domisili |
+| `pet_focus` | `varchar(50)` NULL | Hewan peliharaan utama (saat registrasi User) |
 | `is_active` | `boolean` | Status aktif akun (default: `true`) |
-| `remember_token` | `string(100)` NULL | Token sesi remember me |
-| `created_at`, `updated_at` | `timestamp` | Timestamp standar |
-| `deleted_at` | `timestamp` NULL | `SoftDeletes` |
+| `remember_token` | `varchar(100)` NULL | Token sesi remember me |
+| `created_at`, `updated_at` | `timestamptz` | Timestamp dengan zona waktu (`timestampsTz()`) |
+| `deleted_at` | `timestamptz` NULL | `SoftDeletes` |
 
-> **Tabel Auth Pendukung**: `personal_access_tokens` (Laravel Sanctum untuk token SPA), serta `password_reset_tokens` dan `sessions` yang sudah ada di migrasi awal.
+> **Tabel Auth Pendukung**: `personal_access_tokens` (atau `api_tokens` dengan hash SHA-256) untuk token Bearer SPA, serta `password_reset_tokens` dan `sessions` yang sudah ada di migrasi awal.
+> **Catatan PostgreSQL**: Pada seluruh tabel di bawah, kolom `timestamp` menggunakan `timestamptz` (`$table->timestampsTz()`), kolom `json` disarankan menggunakan `$table->jsonb()`, dan seluruh kolom FK wajib memiliki index eksplisit (`->index()`).
 
 #### 2. `user_addresses`
 Menyimpan buku alamat pengiriman milik User yang dapat disimpan langsung saat proses *checkout*.
@@ -594,10 +606,13 @@ Daftar endpoint berikut menyempurnakan stub awal di `backend/routes/api.php`:
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | — | Status kesehatan API (sudah ada) |
 | `POST` | `/api/register` | `throttle:register` | Registrasi multi-tahap (`user`, `seller`, `medicine_seller`, `expert`) + unggah dokumen verifikasi |
-| `POST` | `/api/login` | `throttle:login` | Login portal non-admin (`user`, `seller`, `medicine_seller`, `expert`) -> terbitkan token Sanctum |
-| `POST` | `/api/admin/login` | `throttle:login` | Login terpisah khusus `admin` + validasi PIN/2FA opsional |
-| `POST` | `/api/logout` | `auth:sanctum` | Mencabut token aktif |
-| `GET` | `/api/me` | `auth:sanctum` | Profil pengguna, status verifikasi toko/pakar, dan ringkasan notifikasi |
+| `POST` | `/api/login` | `throttle:login` | Login portal non-admin (`user`, `seller`, `medicine_seller`, `expert`) -> terbitkan token |
+| `GET` | `/api/auth/google/redirect` | `throttle:login` | Membuat URL otorisasi **Google Cloud Console OAuth 2.0** dengan parameter `state` bertanda tangan (role tujuan & mode login/register; menolak `admin`) |
+| `GET` | `/api/auth/google/callback` | `throttle:login` | Memvalidasi `state`, menukar `code` ke `oauth2.googleapis.com/token`, verifikasi profil Google (`email_verified=true`), tautkan/buat `users`, lalu redirect ke `FRONTEND_URL/login` membawa token/status |
+| `POST` | `/api/auth/google/token` | `throttle:login` | Alternatif verifikasi langsung Google ID Token (`credential` GIS) dari React SPA -> terbitkan token API |
+| `POST` | `/api/admin/login` | `throttle:login` | Login terpisah khusus `admin` + validasi PIN/2FA opsional (tidak menerima Google OAuth) |
+| `POST` | `/api/logout` | `auth` | Mencabut token aktif |
+| `GET` | `/api/me` | `auth` | Profil pengguna, status verifikasi toko/pakar, dan ringkasan notifikasi |
 
 ### 6.2. Katalog, Produk & Ulasan
 | Method | Endpoint | Middleware | Fungsi |
@@ -720,14 +735,25 @@ sequenceDiagram
 3. Item dikelompokkan berdasarkan `store_id` -> dibuat 1 baris induk `orders` dan `N` baris `store_orders` beserta `order_items`.
 4. Jika pembayaran bukan `cod`, status awal `store_orders` adalah `menunggu_pembayaran`; setelah *webhook* gateway tervalidasi sukses, status otomatis bertransisi ke `diproses` dan notifikasi dikirim ke penjual terkait.
 
+### 7.4. Alur Login Google Cloud Console (OAuth 2.0) ke Database Supabase
+1. **Konfigurasi Google Cloud Console (`APIs & Services > Credentials`)**:
+   - Buat **OAuth 2.0 Client ID** bertipe *Web application*.
+   - **Authorized JavaScript origins**: `http://localhost:5173` (dev SPA) dan domain produksi.
+   - **Authorized redirect URIs**: `http://localhost:8000/api/auth/google/callback` (harus persis sama dengan `GOOGLE_REDIRECT_URI` di `backend/.env`).
+2. **Alur OAuth di Backend Laravel**:
+   - Frontend memanggil `GET /api/auth/google/redirect?role={role}` (hanya mengizinkan `user`, `seller`, `medicine_seller`, `expert`). Backend mengembalikan URL Google OAuth berisi `client_id`, `redirect_uri`, `scope=openid email profile`, dan `state` terenkripsi/bertanda tangan HMAC.
+   - Pada `/api/auth/google/callback`, backend memverifikasi `state`, menukar `code` ke `https://oauth2.googleapis.com/token`, mengambil profil dari `https://openidconnect.googleapis.com/v1/userinfo`, lalu memastikan `email_verified === true`.
+   - Jika akun dengan `google_id` atau `email` sudah ada di tabel `users` Supabase: perbarui `google_id` / `google_avatar_url`, cocokkan `role` (tolak jika akun adalah `admin`), lalu terbitkan token API dan redirect ke `${FRONTEND_URL}/login?google_token=...`.
+   - Jika pengguna baru: buat baris `users` (`password = null`, `auth_provider = 'google'`, `email_verified_at = now()`). Bila role yang dipilih adalah `medicine_seller` atau `expert`, arahkan frontend melanjutkan pengisian kelengkapan izin apotek/STRV pada `/register`.
+
 ---
 
-## 8. Roadmap Urutan Migrasi & Implementasi Laravel
+## 8. Roadmap Urutan Migrasi Supabase & Implementasi Laravel
 
-Urutan file migrasi berikut menjamin tidak ada galat ketergantungan *foreign key* saat menjalankan `php artisan migrate`:
+Urutan file migrasi berikut menjamin tidak ada galat ketergantungan *foreign key* saat menjalankan `php artisan migrate` ke PostgreSQL Supabase (aktifkan ekstensi `pdo_pgsql` di PHP dan gunakan port `5432` Session Mode saat migrasi):
 
-1. **Modifikasi `users` & tambah `user_addresses`**: menambah kolom `role`, `avatar_path`, `phone`, `city`, `pet_focus`, `is_active`, `deleted_at`.
-2. **`create_personal_access_tokens_table`** *(via `php artisan install:api` / Laravel Sanctum setelah persetujuan paket)*.
+1. **Modifikasi `users` & tambah `user_addresses`**: menambah kolom `google_id`, `auth_provider`, `google_avatar_url`, `role`, `avatar_path`, `phone`, `city`, `pet_focus`, `is_active`, `deleted_at`, serta `password` dibuat `nullable`.
+2. **`create_personal_access_tokens_table` / `create_api_tokens_table`**: tabel token autentikasi API.
 3. **`create_categories_table`** dan **`create_pet_types_table`**.
 4. **`create_stores_table`**.
 5. **`create_expert_profiles_table`** dan **`create_expert_pet_types_table`**.
@@ -742,7 +768,8 @@ Urutan file migrasi berikut menjamin tidak ada galat ketergantungan *foreign key
 14. **`create_payment_transactions_table`**.
 15. **`create_education_articles_table`**, **`create_article_products_table`**, dan **`create_article_comments_table`**.
 16. **`create_notifications_table`**, **`create_order_disputes_table`**, dan **`create_store_payouts_table`**.
+17. **Migrasi Penutup Keamanan Supabase (RLS)**: jalankan `ALTER TABLE public.<nama_tabel> ENABLE ROW LEVEL SECURITY;` pada seluruh tabel agar Data API (`anon`/`publishable` key) tidak membuka akses langsung ke tabel tanpa kebijakan RLS.
 
 > **Catatan Standar Pengembangan (`AGENTS.md`)**:
 > - Gunakan generator Artisan (`php artisan make:model`, `make:migration`, `make:policy`, `make:request`, `make:test --phpunit`) dengan `--no-interaction`.
-> - Setiap perubahan file PHP wajib diformat dengan `vendor/bin/pint --dirty --format agent` dan diverifikasi melalui *feature test* PHPUnit (terutama uji batas otorisasi `Seller` vs `MedicineSeller`, alur verifikasi Admin, dan transaksi *multi-store checkout*).
+> - Setiap perubahan file PHP wajib diformat dengan `vendor/bin/pint --dirty --format agent` dan diverifikasi melalui *feature test* PHPUnit (terutama uji batas otorisasi `Seller` vs `MedicineSeller`, callback Google OAuth, alur verifikasi Admin, dan transaksi *multi-store checkout*).

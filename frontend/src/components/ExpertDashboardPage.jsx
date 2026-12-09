@@ -1,5 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { INITIAL_EXPERT_BOOKINGS, formatRupiah } from '../data/animoraData';
+import {
+    decideExpertHireApi,
+    fetchExpertDashboardApi,
+    hasAuthToken,
+    sendConsultationMessageApi,
+    updateExpertProfileApi,
+} from '../services/api';
 import {
     ArrowLeftIcon,
     ArrowUpIcon,
@@ -42,26 +49,106 @@ export default function ExpertDashboardPage({
         bio: 'Menangani skrining penyakit kulit, jamur, mata berair pada kucing, serta evaluasi hasil foto Mora AI sebelum pemberian obat berlabel dokter.',
     });
     const [profileNotice, setProfileNotice] = useState('');
+    const [hireNotice, setHireNotice] = useState('');
 
-    const activeChat = chats.find((c) => c.id === activeChatId) || chats[0];
+    useEffect(() => {
+        let active = true;
+        if (!hasAuthToken()) return undefined;
+
+        fetchExpertDashboardApi().then((res) => {
+            if (!active || !res.ok || !res.data) return;
+            const { profile: apiProfile, chats: apiChats, hires: apiHires } = res.data;
+            if (apiProfile) {
+                setProfile((prev) => ({
+                    ...prev,
+                    name: apiProfile.name || prev.name,
+                    specialty: apiProfile.specialty || prev.specialty,
+                    licenseNumber: apiProfile.license || prev.licenseNumber,
+                    schedule: apiProfile.schedule || prev.schedule,
+                    chatRate: apiProfile.chatRate ?? prev.chatRate,
+                    hireRate: apiProfile.hireRate ?? prev.hireRate,
+                    available: apiProfile.available ?? prev.available,
+                    verificationStatus: apiProfile.verificationStatus || prev.verificationStatus,
+                    bio: apiProfile.bio || prev.bio,
+                }));
+            }
+            if (Array.isArray(apiChats)) {
+                setChats(apiChats);
+                if (apiChats.length > 0) {
+                    setActiveChatId(apiChats[0].id);
+                }
+            }
+            if (Array.isArray(apiHires)) {
+                setHires(apiHires);
+            }
+        });
+
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    const activeChat = chats.find((c) => String(c.id) === String(activeChatId)) || chats[0];
     const pendingHiresCount = hires.filter((h) => h.status === 'pengajuan').length;
     const totalUnreadChats = chats.reduce((sum, c) => sum + (c.unread || 0), 0);
     const estimatedEarnings = hires
         .filter((h) => h.status === 'berjalan' || h.status === 'selesai')
-        .reduce((sum, h) => sum + h.fee, 0);
+        .reduce((sum, h) => sum + Number(h.fee || 0), 0);
 
-    const handleSendReply = (e) => {
+    const handleSendReply = async (e) => {
         e.preventDefault();
         if (!activeChat || (!replyText.trim() && !selectedRecProductId)) return;
 
-        const recProduct = allProducts.find((p) => p.id === selectedRecProductId);
-        const nowMessages = [];
+        const trimmedText = replyText.trim();
+        const recProduct = allProducts.find((p) => String(p.id) === String(selectedRecProductId));
 
-        if (replyText.trim()) {
+        if (hasAuthToken() && typeof activeChat.id === 'number') {
+            const sentMessages = [];
+            if (trimmedText) {
+                const resText = await sendConsultationMessageApi(activeChat.id, {
+                    message_type: 'text',
+                    message: trimmedText,
+                });
+                if (resText.ok && resText.data) {
+                    sentMessages.push(resText.data);
+                }
+            }
+            if (recProduct && typeof recProduct.id === 'number') {
+                const resRec = await sendConsultationMessageApi(activeChat.id, {
+                    message_type: 'product_recommendation',
+                    recommended_product_id: recProduct.id,
+                    message: `Rekomendasi: ${recProduct.name} (${formatRupiah(recProduct.price)})`,
+                });
+                if (resRec.ok && resRec.data) {
+                    sentMessages.push(resRec.data);
+                }
+            }
+
+            if (sentMessages.length > 0) {
+                setChats((prev) =>
+                    prev.map((c) =>
+                        c.id === activeChat.id
+                            ? {
+                                  ...c,
+                                  unread: 0,
+                                  updatedAt: 'Baru saja',
+                                  messages: [...(c.messages || []), ...sentMessages],
+                              }
+                            : c
+                    )
+                );
+                setReplyText('');
+                setSelectedRecProductId('');
+                return;
+            }
+        }
+
+        const nowMessages = [];
+        if (trimmedText) {
             nowMessages.push({
                 id: `em-${Date.now()}`,
                 sender: 'expert',
-                text: replyText.trim(),
+                text: trimmedText,
                 time: 'Baru saja',
             });
         }
@@ -83,7 +170,7 @@ export default function ExpertDashboardPage({
         setChats((prev) =>
             prev.map((c) =>
                 c.id === activeChat.id
-                    ? { ...c, unread: 0, updatedAt: 'Baru saja', messages: [...c.messages, ...nowMessages] }
+                    ? { ...c, unread: 0, updatedAt: 'Baru saja', messages: [...(c.messages || []), ...nowMessages] }
                     : c
             )
         );
@@ -91,8 +178,38 @@ export default function ExpertDashboardPage({
         setSelectedRecProductId('');
     };
 
-    const handleHireDecision = (hireId, nextStatus) => {
+    const handleHireDecision = async (hireId, nextStatus) => {
+        setHireNotice('');
+        const actionMap = {
+            disetujui_pakar: 'approve',
+            ditolak: 'reject',
+            berjalan: 'start',
+            selesai: 'complete',
+        };
+        const action = actionMap[nextStatus];
+
+        if (hasAuthToken() && typeof hireId === 'number' && action) {
+            const res = await decideExpertHireApi(hireId, action);
+            if (!res.ok) {
+                setHireNotice(res.message || 'Gagal memperbarui status layanan hire.');
+                return;
+            }
+            if (res.data) {
+                setHires((prev) => prev.map((h) => (h.id === hireId ? res.data : h)));
+                setHireNotice(res.message || 'Status layanan hire berhasil diperbarui.');
+                return;
+            }
+        }
+
         setHires((prev) => prev.map((h) => (h.id === hireId ? { ...h, status: nextStatus } : h)));
+    };
+
+    const handleToggleAvailability = async () => {
+        const nextAvail = !profile.available;
+        setProfile((prev) => ({ ...prev, available: nextAvail }));
+        if (hasAuthToken()) {
+            await updateExpertProfileApi({ is_available: nextAvail });
+        }
     };
 
     const navItems = [
@@ -246,7 +363,7 @@ export default function ExpertDashboardPage({
                         </button>
                         <button
                             type="button"
-                            onClick={() => setProfile((prev) => ({ ...prev, available: !prev.available }))}
+                            onClick={handleToggleAvailability}
                             className={`inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 text-[12px] font-semibold transition-colors ${
                                 profile.available
                                     ? 'border-[#111111] bg-[#111111] text-white'
@@ -505,6 +622,11 @@ export default function ExpertDashboardPage({
                             <p className="text-[13px] text-[#595959]">
                                 Alur status layanan: Pengajuan → Disetujui Pakar → Pembayaran → Berjalan → Selesai.
                             </p>
+                            {hireNotice && (
+                                <p className="mt-3 rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                    {hireNotice}
+                                </p>
+                            )}
 
                             <div className="mt-4 space-y-3.5">
                                 {hires.map((h) => (
@@ -577,8 +699,24 @@ export default function ExpertDashboardPage({
                     {activeSection === 'profile' && (
                         <section className="rounded-2xl border border-[#EAEAEA] bg-white p-5 sm:p-6">
                             <form
-                                onSubmit={(e) => {
+                                onSubmit={async (e) => {
                                     e.preventDefault();
+                                    if (hasAuthToken()) {
+                                        const res = await updateExpertProfileApi({
+                                            bio: profile.bio,
+                                            schedule_summary: profile.schedule,
+                                            chat_rate: Number(profile.chatRate) || 0,
+                                            hire_rate: Number(profile.hireRate) || 0,
+                                            is_available: Boolean(profile.available),
+                                        });
+                                        setProfileNotice(
+                                            res.ok
+                                                ? res.message ||
+                                                      'Profil, jadwal, dan tarif keahlian pakar berhasil diperbarui di database.'
+                                                : res.message || 'Gagal memperbarui profil pakar.'
+                                        );
+                                        return;
+                                    }
                                     setProfileNotice('Profil, jadwal, dan tarif keahlian pakar berhasil diperbarui.');
                                 }}
                                 className="max-w-2xl space-y-4"

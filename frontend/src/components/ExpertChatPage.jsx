@@ -1,5 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AI_SCAN_PRESETS, formatRupiah } from '../data/animoraData';
+import {
+    createConsultationApi,
+    fetchConsultationsApi,
+    hasAuthToken,
+    sendConsultationMessageApi,
+} from '../services/api';
 import { ExpertPortraitVisual } from './ExpertVisuals';
 import {
     ArrowLeftIcon,
@@ -113,7 +119,8 @@ export default function ExpertChatPage({
     const [searchQuery, setSearchQuery] = useState('');
     const [draftMessage, setDraftMessage] = useState('');
     const [attachedScan, setAttachedScan] = useState(initialScanLabel || '');
-    const [attachedPhoto, setAttachedPhoto] = useState(null); // { url, name }
+    const [attachedPhoto, setAttachedPhoto] = useState(null); // { url, name, file }
+    const [chatNotice, setChatNotice] = useState('');
     const [showProfileDrawer, setShowProfileDrawer] = useState(false);
     const [mobileShowThread, setMobileShowThread] = useState(Boolean(initialExpertId));
 
@@ -121,7 +128,57 @@ export default function ExpertChatPage({
     const bottomRef = useRef(null);
 
     useEffect(() => {
-        if (initialExpertId && experts.some((e) => e.id === initialExpertId)) {
+        setThreads((prev) => {
+            const seeded = buildSeedThreads(experts);
+            const merged = { ...seeded };
+            Object.entries(prev).forEach(([k, val]) => {
+                if (val?.consultationId) {
+                    merged[k] = val;
+                }
+            });
+            return merged;
+        });
+        if (!experts.some((e) => String(e.id) === String(activeExpertId)) && experts[0]) {
+            setActiveExpertId(experts[0].id);
+        }
+    }, [experts]);
+
+    useEffect(() => {
+        let active = true;
+        if (!hasAuthToken()) return undefined;
+
+        fetchConsultationsApi().then((res) => {
+            if (!active || res.source !== 'api' || !Array.isArray(res.data)) return;
+            const chatSessions = res.data.filter((c) => c.type === 'chat');
+            if (chatSessions.length === 0) return;
+
+            setThreads((prev) => {
+                const next = { ...prev };
+                chatSessions.forEach((c) => {
+                    const expId = c.expert?.id;
+                    if (!expId) return;
+                    if (next[expId]?.consultationId && next[expId].consultationId !== c.id) {
+                        return;
+                    }
+                    next[expId] = {
+                        consultationId: c.id,
+                        messages: Array.isArray(c.messages) ? c.messages : [],
+                        unread: Number(c.unread) || 0,
+                        followUp: Boolean(c.isFollowUp),
+                        archived: Boolean(c.isArchivedByUser),
+                    };
+                });
+                return next;
+            });
+        });
+
+        return () => {
+            active = false;
+        };
+    }, [currentUser?.id]);
+
+    useEffect(() => {
+        if (initialExpertId && experts.some((e) => String(e.id) === String(initialExpertId))) {
             setActiveExpertId(initialExpertId);
             setMobileShowThread(true);
         }
@@ -137,7 +194,7 @@ export default function ExpertChatPage({
         bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }, [activeExpertId, threads]);
 
-    const activeExpert = experts.find((e) => e.id === activeExpertId) || experts[0];
+    const activeExpert = experts.find((e) => String(e.id) === String(activeExpertId)) || experts[0];
     const activeThread = threads[activeExpert?.id] || { messages: [], unread: 0, followUp: false, archived: false };
 
     const unreadTotal = useMemo(() => {
@@ -179,15 +236,43 @@ export default function ExpertChatPage({
         const file = e.target.files?.[0];
         if (!file || !file.type.startsWith('image/')) return;
         const url = URL.createObjectURL(file);
-        setAttachedPhoto({ url, name: file.name });
+        setAttachedPhoto({ url, name: file.name, file });
         e.target.value = '';
     };
 
-    const handleNewConsultation = () => {
+    const handleNewConsultation = async () => {
         if (!activeExpert) return;
         setDraftMessage('');
         setAttachedPhoto(null);
         setAttachedScan('');
+        setChatNotice('');
+
+        if (hasAuthToken() && typeof activeExpert.id === 'number') {
+            const res = await createConsultationApi({
+                expert_profile_id: activeExpert.id,
+                type: 'chat',
+                pet_name_type: 'Hewan Peliharaan',
+                initial_message: `Halo ${activeExpert.name}, saya ingin memulai sesi konsultasi baru.`,
+            });
+            if (res.ok && res.data) {
+                setThreads((prev) => ({
+                    ...prev,
+                    [activeExpert.id]: {
+                        consultationId: res.data.id,
+                        archived: false,
+                        followUp: true,
+                        unread: 0,
+                        messages: Array.isArray(res.data.messages) ? res.data.messages : [],
+                    },
+                }));
+                return;
+            }
+            if (res.source === 'api' && res.message) {
+                setChatNotice(res.message);
+                return;
+            }
+        }
+
         setThreads((prev) => ({
             ...prev,
             [activeExpert.id]: {
@@ -208,26 +293,108 @@ export default function ExpertChatPage({
         }));
     };
 
-    const handleSendMessage = (e) => {
+    const handleSendMessage = async (e) => {
         e.preventDefault();
         if ((!draftMessage.trim() && !attachedPhoto && !attachedScan) || !activeExpert) return;
 
+        setChatNotice('');
         const nowTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
         const userText =
             draftMessage.trim() ||
             (attachedPhoto ? 'Berikut foto kondisi hewan peliharaan saya untuk ditinjau.' : `Melampirkan ringkasan Mora AI: ${attachedScan}`);
 
+        const expertTarget = activeExpert;
+        const scanContext = attachedScan;
+        const photoSnap = attachedPhoto;
+
+        if (hasAuthToken() && typeof expertTarget.id === 'number') {
+            const existingThread = threads[expertTarget.id];
+            setDraftMessage('');
+            setAttachedPhoto(null);
+            setAttachedScan('');
+
+            if (typeof existingThread?.consultationId === 'number') {
+                const payload = photoSnap?.file
+                    ? {
+                          message_type: 'image',
+                          message: userText,
+                          attachment: photoSnap.file,
+                      }
+                    : {
+                          message_type: scanContext ? 'ai_scan_share' : 'text',
+                          message: scanContext ? `${userText} (${scanContext})` : userText,
+                      };
+
+                const res = await sendConsultationMessageApi(existingThread.consultationId, payload);
+                if (res.ok && res.data) {
+                    setThreads((prev) => ({
+                        ...prev,
+                        [expertTarget.id]: {
+                            ...(prev[expertTarget.id] || {}),
+                            archived: false,
+                            unread: 0,
+                            messages: [
+                                ...(prev[expertTarget.id]?.messages || []),
+                                {
+                                    ...res.data,
+                                    imageUrl: photoSnap?.url || '',
+                                    scanBadge: scanContext || '',
+                                },
+                            ],
+                        },
+                    }));
+                    return;
+                }
+            } else {
+                const res = await createConsultationApi({
+                    expert_profile_id: expertTarget.id,
+                    type: 'chat',
+                    pet_name_type: 'Hewan Peliharaan',
+                    notes: scanContext ? `Lampiran Mora AI: ${scanContext}` : undefined,
+                    initial_message: userText,
+                });
+                if (res.ok && res.data) {
+                    let appendedMessages = Array.isArray(res.data.messages) ? res.data.messages : [];
+                    if (photoSnap?.file) {
+                        const attRes = await sendConsultationMessageApi(res.data.id, {
+                            message_type: 'image',
+                            message: 'Lampiran foto kondisi hewan',
+                            attachment: photoSnap.file,
+                        });
+                        if (attRes.ok && attRes.data) {
+                            appendedMessages = [
+                                ...appendedMessages,
+                                { ...attRes.data, imageUrl: photoSnap.url },
+                            ];
+                        }
+                    }
+                    setThreads((prev) => ({
+                        ...prev,
+                        [expertTarget.id]: {
+                            consultationId: res.data.id,
+                            archived: false,
+                            followUp: true,
+                            unread: 0,
+                            messages: appendedMessages,
+                        },
+                    }));
+                    return;
+                }
+                if (res.source === 'api' && res.message) {
+                    setChatNotice(res.message);
+                    return;
+                }
+            }
+        }
+
         const newUserMsg = {
             id: `m-u-${Date.now()}`,
             sender: 'user',
             text: userText,
-            imageUrl: attachedPhoto?.url || '',
-            scanBadge: attachedScan || '',
+            imageUrl: photoSnap?.url || '',
+            scanBadge: scanContext || '',
             time: nowTime,
         };
-
-        const expertTarget = activeExpert;
-        const scanContext = attachedScan;
 
         setThreads((prev) => ({
             ...prev,
@@ -371,7 +538,7 @@ export default function ExpertChatPage({
                             filteredExperts.map((exp) => {
                                 const thr = threads[exp.id] || { messages: [], unread: 0 };
                                 const lastMsg = thr.messages[thr.messages.length - 1];
-                                const isSelected = exp.id === activeExpert?.id;
+                                const isSelected = String(exp.id) === String(activeExpert?.id);
                                 return (
                                     <button
                                         key={exp.id}
@@ -595,6 +762,11 @@ export default function ExpertChatPage({
 
                             {/* Bottom Message Composer */}
                             <form onSubmit={handleSendMessage} className="border-t border-[#F1F1F1] px-4 py-3.5 sm:px-6">
+                                {chatNotice && (
+                                    <p className="mb-2.5 rounded-xl bg-[#FEF2F2] px-3.5 py-2 text-[12px] font-medium text-[#991B1B]">
+                                        {chatNotice}
+                                    </p>
+                                )}
                                 {/* Attachment & Quick Scan Pills */}
                                 <div className="mb-2.5 flex flex-wrap items-center gap-2">
                                     {attachedScan && (

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { registerAccount } from '../services/api';
-import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PaperclipIcon } from './Icons';
+import React, { useEffect, useState } from 'react';
+import { consumeGoogleRegisterPrefill, registerAccount, startGoogleOAuth } from '../services/api';
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, GoogleIcon, PaperclipIcon } from './Icons';
 import { LoginRoleVisual } from './LoginVisuals';
 
 const REGISTER_ROLES = [
@@ -51,6 +51,8 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
     const [step, setStep] = useState(1); // 1 | 2 | 3
     const [showPassword, setShowPassword] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+    const [googleVerifiedEmail, setGoogleVerifiedEmail] = useState('');
     const [feedback, setFeedback] = useState({ type: '', message: '' });
 
     // Step 1 fields
@@ -76,6 +78,29 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
     const [agreed, setAgreed] = useState(false);
 
     const activeRole = REGISTER_ROLES.find((r) => r.id === selectedRole) || REGISTER_ROLES[0];
+    const isGooglePrefilled =
+        Boolean(googleVerifiedEmail) && email.trim().toLowerCase() === googleVerifiedEmail.toLowerCase();
+
+    useEffect(() => {
+        const prefill = consumeGoogleRegisterPrefill();
+        if (!prefill) return;
+
+        if (prefill.role && REGISTER_ROLES.some((r) => r.id === prefill.role)) {
+            setSelectedRole(prefill.role);
+        }
+        if (prefill.name) {
+            setFullName(prefill.name);
+        }
+        if (prefill.email) {
+            setEmail(prefill.email);
+            setGoogleVerifiedEmail(prefill.email);
+        }
+        setFeedback({
+            type: 'info',
+            message:
+                'Email Google terverifikasi. Lengkapi nama/peran lalu lanjutkan ke Tahap 2.',
+        });
+    }, []);
     const stepTabs = [
         { num: 1, label: '1. Akun' },
         { num: 2, label: activeRole.step2Label },
@@ -83,10 +108,12 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
     ];
 
     const validateStep1 = () => {
-        if (!fullName.trim() || !email.trim() || password.trim().length < 4) {
+        if (!fullName.trim() || !email.trim() || (!isGooglePrefilled && password.trim().length < 4)) {
             setFeedback({
                 type: 'error',
-                message: 'Lengkapi nama lengkap, email valid, dan password minimal 4 karakter.',
+                message: isGooglePrefilled
+                    ? 'Lengkapi nama lengkap dan email akun Google Anda.'
+                    : 'Lengkapi nama lengkap, email valid, dan password minimal 4 karakter.',
             });
             return false;
         }
@@ -156,6 +183,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
             name: fullName.trim(),
             email: email.trim(),
             password,
+            authProvider: isGooglePrefilled ? 'google' : 'email',
             phone: phone.trim(),
             city: city.trim(),
             petFocus,
@@ -183,16 +211,35 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
         }
 
         onRegisterSuccess({
+            ...res.data,
             name: res.data.name || fullName.trim(),
             email: email.trim(),
             role: selectedRole,
-            roleLabel: activeRole.shortLabel,
-            storeName: storeName.trim() || undefined,
-            licenseNumber: licenseNumber.trim() || undefined,
-            vetSupervisor: vetSupervisor.trim() || undefined,
-            specialty: specialty.trim() || undefined,
+            roleLabel: res.data.roleLabel || activeRole.shortLabel,
+            storeName: res.data.storeName || storeName.trim() || undefined,
+            licenseNumber: res.data.licenseNumber || licenseNumber.trim() || undefined,
+            vetSupervisor: res.data.vetSupervisor || vetSupervisor.trim() || undefined,
+            specialty: res.data.specialty || specialty.trim() || undefined,
             verificationStatus: res.data.verificationStatus,
         });
+    };
+
+    const handleGoogleRegister = async () => {
+        setIsGoogleLoading(true);
+        setFeedback({ type: '', message: '' });
+
+        const res = await startGoogleOAuth({
+            role: selectedRole,
+            mode: 'register',
+        });
+
+        if (!res.ok) {
+            setIsGoogleLoading(false);
+            setFeedback({
+                type: 'error',
+                message: res.message || 'Gagal memulai pendaftaran cepat dengan Google.',
+            });
+        }
     };
 
     return (
@@ -245,7 +292,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                 </section>
 
                 {/* Right Multi-Step Register Form Panel */}
-                <section className="flex flex-col justify-center px-2 py-2 sm:px-4 lg:col-span-6 lg:px-5">
+                <section className="flex flex-col justify-center px-2 py-2 sm:px-4 lg:col-span-6 lg:overflow-y-auto lg:px-5">
                     <div className="mx-auto w-full max-w-[410px]">
                         <div className="mb-3 flex items-center justify-between lg:hidden">
                             <button
@@ -262,12 +309,12 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                             <img
                                 src="/images/animora-logo.png"
                                 alt="animora"
-                                className="h-9 w-auto object-contain mix-blend-multiply"
+                                className="h-8 w-auto object-contain mix-blend-multiply"
                             />
                         </div>
 
-                        <div className="mt-3 text-center">
-                            <h2 className="text-[22px] font-bold tracking-tight text-[#111111]">
+                        <div className="mt-2.5 text-center">
+                            <h2 className="text-[21px] font-bold tracking-tight text-[#111111]">
                                 Daftar Akun {activeRole.shortLabel}
                             </h2>
                             <p className="mt-0.5 text-[12px] text-[#595959]">
@@ -279,7 +326,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                         <div
                             role="tablist"
                             aria-label="Tahap pendaftaran"
-                            className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl bg-[#F5F5F5] p-1"
+                            className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-[#F5F5F5] p-1"
                         >
                             {stepTabs.map((tab) => {
                                 const isCurrent = step === tab.num;
@@ -311,14 +358,14 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                             })}
                         </div>
 
-                        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+                        <form onSubmit={handleSubmit} className="mt-3.5 space-y-2.5">
                             {step === 1 && (
                                 <>
                                     <div>
-                                        <p className="mb-2 text-[11px] font-medium text-[#595959]">
+                                        <p className="mb-1.5 text-[11px] font-medium text-[#595959]">
                                             Daftar sebagai (Admin dikelola terpisah):
                                         </p>
-                                        <div className="grid grid-cols-2 gap-2.5">
+                                        <div className="grid grid-cols-2 gap-2">
                                             {REGISTER_ROLES.map((role) => {
                                                 const isSelected = selectedRole === role.id;
                                                 return (
@@ -330,7 +377,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                                                             setFeedback({ type: '', message: '' });
                                                         }}
                                                         aria-pressed={isSelected}
-                                                        className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
+                                                        className={`min-h-[36px] rounded-xl border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
                                                             isSelected
                                                                 ? 'border-[#111111] bg-[#111111] text-white'
                                                                 : 'border-[#E5E5E5] bg-white text-[#595959] hover:border-[#111111]'
@@ -343,7 +390,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                                         </div>
                                     </div>
 
-                                    <div className="space-y-3.5 pt-1">
+                                    <div className="space-y-2.5 pt-0.5">
                                         <div>
                                             <label htmlFor="reg-fullname" className="sr-only">
                                                 Nama Lengkap
@@ -354,7 +401,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                                                 value={fullName}
                                                 onChange={(e) => setFullName(e.target.value)}
                                                 placeholder="Nama Lengkap Penanggung Jawab"
-                                                className="min-h-[44px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111] placeholder:text-[#737373]"
+                                                className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111] placeholder:text-[#737373]"
                                             />
                                         </div>
 
@@ -368,7 +415,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                                                 value={email}
                                                 onChange={(e) => setEmail(e.target.value)}
                                                 placeholder="Alamat Email Aktif"
-                                                className="min-h-[44px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111] placeholder:text-[#737373]"
+                                                className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111] placeholder:text-[#737373]"
                                             />
                                         </div>
 
@@ -381,8 +428,12 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                                                 type={showPassword ? 'text' : 'password'}
                                                 value={password}
                                                 onChange={(e) => setPassword(e.target.value)}
-                                                placeholder="Buat Password (minimal 4 karakter)"
-                                                className="min-h-[44px] w-full rounded-xl bg-[#F5F5F5] pr-11 pl-4 text-[13px] text-[#111111] placeholder:text-[#737373]"
+                                                placeholder={
+                                                    isGooglePrefilled
+                                                        ? 'Password (opsional untuk akun Google)'
+                                                        : 'Buat Password (minimal 4 karakter)'
+                                                }
+                                                className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] pr-11 pl-4 text-[13px] text-[#111111] placeholder:text-[#737373]"
                                             />
                                             <button
                                                 type="button"
@@ -683,7 +734,8 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                                     <button
                                         type="button"
                                         onClick={handleNext}
-                                        className="min-h-[44px] flex-1 rounded-xl bg-[#111111] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#2B2B2B]"
+                                        disabled={isGoogleLoading}
+                                        className="min-h-[42px] flex-1 rounded-xl bg-[#111111] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#2B2B2B] disabled:opacity-60"
                                     >
                                         Lanjut ke Tahap {step + 1}
                                     </button>
@@ -691,7 +743,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                                     <button
                                         type="submit"
                                         disabled={isSubmitting}
-                                        className="min-h-[44px] flex-1 rounded-xl bg-[#111111] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#2B2B2B] disabled:opacity-60"
+                                        className="min-h-[42px] flex-1 rounded-xl bg-[#111111] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#2B2B2B] disabled:opacity-60"
                                     >
                                         {isSubmitting
                                             ? 'Mendaftarkan...'
@@ -701,7 +753,31 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                             </div>
                         </form>
 
-                        <p className="mt-4 text-center text-[13px] text-[#595959]">
+                        {step === 1 && (
+                            <>
+                                <div className="my-2.5 flex items-center gap-3 text-[11px] font-medium text-[#737373]">
+                                    <span className="h-px flex-1 bg-[#E5E5E5]" />
+                                    <span>atau</span>
+                                    <span className="h-px flex-1 bg-[#E5E5E5]" />
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={handleGoogleRegister}
+                                    disabled={isSubmitting || isGoogleLoading}
+                                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-2.5 rounded-xl border border-[#E5E5E5] bg-white px-4 py-2 text-[13px] font-semibold text-[#111111] transition-colors hover:border-[#111111] hover:bg-[#FAFAFA] disabled:opacity-60"
+                                >
+                                    <GoogleIcon className="h-4 w-4 text-[#111111]" />
+                                    <span>
+                                        {isGoogleLoading
+                                            ? 'Menghubungkan ke Google...'
+                                            : `Daftar cepat dengan Google (${activeRole.shortLabel})`}
+                                    </span>
+                                </button>
+                            </>
+                        )}
+
+                        <p className="mt-3 text-center text-[13px] text-[#595959]">
                             Sudah memiliki akun?{' '}
                             <button
                                 type="button"

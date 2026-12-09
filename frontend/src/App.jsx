@@ -8,7 +8,39 @@ import {
     PRODUCTS,
     ROLES_SPEC,
 } from './data/animoraData';
-import { clearAuthSession, fetchExperts, fetchProducts, getStoredAuthSession } from './services/api';
+import {
+    addToCartApi,
+    completeStoreOrderApi,
+    consumeGoogleOAuthFromUrl,
+    createAdminCategoryApi,
+    createAdminPetTypeApi,
+    createEducationArticleApi,
+    decideAdminVerificationApi,
+    fetchAdminDashboardApi,
+    fetchArticles,
+    fetchCatalogFilters,
+    fetchExperts,
+    fetchMyAiHistoryApi,
+    fetchMyCartApi,
+    fetchMyOrdersApi,
+    fetchMyWishlistsApi,
+    fetchNotificationsApi,
+    fetchProducts,
+    getStoredAuthSession,
+    hasAuthToken,
+    logoutAccountApi,
+    markNotificationReadApi,
+    payOrderApi,
+    processAdminPayoutApi,
+    removeCartItemApi,
+    resolveAdminDisputeApi,
+    submitExpertReviewApi,
+    submitProductReviewApi,
+    submitStoreDisputeApi,
+    toggleAdminProductActiveApi,
+    toggleWishlistApi,
+    updateCartItemApi,
+} from './services/api';
 import Header from './components/Header';
 import MobileBottomNav from './components/MobileBottomNav';
 import HomePage from './components/HomePage';
@@ -112,6 +144,10 @@ export default function App() {
     const [userOrders, setUserOrders] = useState(INITIAL_USER_ORDERS);
     const [aiHistory, setAiHistory] = useState(INITIAL_AI_HISTORY);
     const [adminQueues, setAdminQueues] = useState(INITIAL_ADMIN_QUEUES);
+    const [catalogFilters, setCatalogFilters] = useState({ categories: [], petTypes: [], sellerTypes: [] });
+    const [adminMasters, setAdminMasters] = useState({ categories: [], petTypes: [] });
+    const [notifications, setNotifications] = useState([]);
+    const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
     const [apiSource, setApiSource] = useState('local');
 
     // Measure fixed header height so main content never sits behind the fixed navbar
@@ -194,11 +230,22 @@ export default function App() {
         navigateToPath(`/edukasi/${slug}`);
     };
 
-    const handleAddExpertReview = (expertId, entry) => {
+    const handleAddExpertReview = async (expertId, entry) => {
         setExtraReviewsByExpert((prev) => ({
             ...prev,
             [expertId]: [entry, ...(prev[expertId] || [])],
         }));
+
+        if (hasAuthToken()) {
+            const res = await submitExpertReviewApi(expertId, {
+                rating: Number(entry?.rating) || 5,
+                comment: entry?.comment || entry?.text || '',
+                petContext: entry?.pet || entry?.petContext || entry?.petType || '',
+            });
+            if (res.ok) {
+                fetchExperts().then((expRes) => setExperts(expRes.data));
+            }
+        }
     };
 
     const openExpertChatPage = (expert = null, attachedScanLabel = '') => {
@@ -217,11 +264,23 @@ export default function App() {
         navigateToPath(`/produk/${slug}`);
     };
 
-    const handleAddProductReview = (productId, entry) => {
+    const handleAddProductReview = async (productId, entry) => {
         setExtraReviewsByProduct((prev) => ({
             ...prev,
             [productId]: [entry, ...(prev[productId] || [])],
         }));
+
+        if (hasAuthToken()) {
+            const targetProd = products.find((p) => String(p.id) === String(productId));
+            const res = await submitProductReviewApi(targetProd?.slug || productId, {
+                rating: Number(entry?.rating) || 5,
+                comment: entry?.comment || entry?.text || '',
+                petContext: entry?.pet || entry?.petContext || entry?.petType || '',
+            });
+            if (res.ok) {
+                fetchProducts().then((prodRes) => setProducts(prodRes.data));
+            }
+        }
     };
 
     const handleBuyNow = (prod) => {
@@ -273,14 +332,75 @@ export default function App() {
         }
     }, [activePage]);
 
+    const hydrateUserWorkspace = async (user) => {
+        if (!user || !hasAuthToken()) return;
+
+        const [ordRes, aiRes, wishRes, cartRes, notifRes] = await Promise.all([
+            fetchMyOrdersApi(),
+            fetchMyAiHistoryApi(),
+            fetchMyWishlistsApi(),
+            fetchMyCartApi(),
+            fetchNotificationsApi(),
+        ]);
+
+        if (ordRes.source === 'api') setUserOrders(ordRes.data);
+        if (aiRes.source === 'api') setAiHistory(aiRes.data);
+        if (wishRes.source === 'api' && Array.isArray(wishRes.data)) setWishlistIds(wishRes.data);
+        if (cartRes.source === 'api' && Array.isArray(cartRes.data)) setCartItems(cartRes.data);
+        if (notifRes.source === 'api') {
+            setNotifications(notifRes.data);
+            setUnreadNotificationsCount(notifRes.unreadCount || 0);
+        }
+
+        if (user.role === 'admin') {
+            const adminRes = await fetchAdminDashboardApi();
+            if (adminRes.ok && adminRes.data) {
+                setAdminQueues({
+                    stores: adminRes.data.stores,
+                    medicines: adminRes.data.medicines,
+                    experts: adminRes.data.experts,
+                    disputes: adminRes.data.disputes,
+                    payouts: adminRes.data.payouts,
+                });
+                setAdminMasters({
+                    categories: adminRes.data.categories || [],
+                    petTypes: adminRes.data.petTypes || [],
+                });
+                if (Array.isArray(adminRes.data.products) && adminRes.data.products.length > 0) {
+                    setProducts(adminRes.data.products);
+                }
+            }
+        }
+    };
+
     useEffect(() => {
         let active = true;
-        Promise.all([fetchProducts(), fetchExperts()]).then(([prodRes, expRes]) => {
-            if (!active) return;
-            setProducts(prodRes.data);
-            setExperts(expRes.data);
-            setApiSource(prodRes.source);
-        });
+        Promise.all([fetchProducts(), fetchExperts(), fetchArticles(), fetchCatalogFilters()]).then(
+            ([prodRes, expRes, artRes, filterRes]) => {
+                if (!active) return;
+                setProducts(prodRes.data);
+                setExperts(expRes.data);
+                setArticles(artRes.data);
+                if (filterRes.data) {
+                    setCatalogFilters(filterRes.data);
+                }
+                setApiSource(prodRes.source);
+
+                if (prodRes.source === 'api' && !hasAuthToken()) {
+                    const defaultItem = prodRes.data[2] || prodRes.data[0];
+                    if (defaultItem) {
+                        setWishlistIds([defaultItem.id]);
+                        setCartItems([{ product: defaultItem, qty: 1 }]);
+                    }
+                }
+            }
+        );
+
+        const stored = getStoredAuthSession();
+        if (stored.user && stored.token) {
+            hydrateUserWorkspace(stored.user);
+        }
+
         return () => {
             active = false;
         };
@@ -359,6 +479,9 @@ export default function App() {
 
     const handleToggleWishlist = (productId) => {
         setWishlistIds((prev) => toggleListItem(prev, productId));
+        if (hasAuthToken() && typeof productId === 'number') {
+            toggleWishlistApi(productId);
+        }
     };
 
     const handleAddToCart = (product, event) => {
@@ -371,6 +494,20 @@ export default function App() {
             }
             return [...prev, { product, qty: 1 }];
         });
+
+        if (hasAuthToken() && typeof product?.id === 'number') {
+            addToCartApi(product.id, 1).then((res) => {
+                if (res.ok && res.data?.id) {
+                    setCartItems((prev) =>
+                        prev.map((item) =>
+                            item.product.id === product.id
+                                ? { ...item, cartItemId: res.data.id }
+                                : item
+                        )
+                    );
+                }
+            });
+        }
 
         // Show notification banner
         if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -432,17 +569,38 @@ export default function App() {
     };
 
     const handleUpdateCartQty = (productId, nextQty) => {
+        const targetItem = cartItems.find((item) => item.product.id === productId);
         if (nextQty <= 0) {
             setCartItems((prev) => prev.filter((item) => item.product.id !== productId));
+            if (hasAuthToken() && targetItem?.cartItemId) {
+                removeCartItemApi(targetItem.cartItemId);
+            }
             return;
         }
         setCartItems((prev) =>
             prev.map((item) => (item.product.id === productId ? { ...item, qty: nextQty } : item))
         );
+        if (hasAuthToken() && targetItem?.cartItemId) {
+            updateCartItemApi(targetItem.cartItemId, nextQty);
+        }
     };
 
     const handleRemoveCartItem = (productId) => {
+        const targetItem = cartItems.find((item) => item.product.id === productId);
         setCartItems((prev) => prev.filter((item) => item.product.id !== productId));
+        if (hasAuthToken() && targetItem?.cartItemId) {
+            removeCartItemApi(targetItem.cartItemId);
+        }
+    };
+
+    const handleClearCart = () => {
+        const current = [...cartItems];
+        setCartItems([]);
+        if (hasAuthToken()) {
+            current.forEach((item) => {
+                if (item.cartItemId) removeCartItemApi(item.cartItemId);
+            });
+        }
     };
 
     const handleSelectCategoryAndGo = (category) => {
@@ -469,6 +627,7 @@ export default function App() {
     const handleLoginSuccess = (user) => {
         setCurrentUser(user);
         setLoginNotice(`Berhasil masuk sebagai ${user.roleLabel} (${user.email}).`);
+        hydrateUserWorkspace(user);
         redirectByRole(user.role);
     };
 
@@ -480,60 +639,91 @@ export default function App() {
                 : '';
         setLoginNotice(`Pendaftaran ${user.roleLabel} berhasil (${user.email}).${pendingInfo}`);
 
-        if (user.role === 'medicine_seller') {
-            setAdminQueues((prev) => ({
-                ...prev,
-                stores: [
-                    {
-                        id: `ver-store-${Date.now()}`,
-                        storeName: user.storeName || user.name,
-                        ownerName: user.name,
-                        email: user.email,
-                        city: 'Indonesia',
-                        licenseNumber: user.licenseNumber || 'SIPA-PENDING',
-                        vetSupervisor: user.vetSupervisor || 'Dokter Penanggung Jawab',
-                        documentName: 'dokumen-registrasi-apotek.pdf',
-                        submittedAt: 'Baru saja',
-                        status: 'pending',
-                        note: '',
-                    },
-                    ...prev.stores,
-                ],
-            }));
-        }
+        if (hasAuthToken()) {
+            hydrateUserWorkspace(user);
+        } else {
+            if (user.role === 'medicine_seller') {
+                setAdminQueues((prev) => ({
+                    ...prev,
+                    stores: [
+                        {
+                            id: `ver-store-${Date.now()}`,
+                            storeName: user.storeName || user.name,
+                            ownerName: user.name,
+                            email: user.email,
+                            city: 'Indonesia',
+                            licenseNumber: user.licenseNumber || 'SIPA-PENDING',
+                            vetSupervisor: user.vetSupervisor || 'Dokter Penanggung Jawab',
+                            documentName: 'dokumen-registrasi-apotek.pdf',
+                            submittedAt: 'Baru saja',
+                            status: 'pending',
+                            note: '',
+                        },
+                        ...prev.stores,
+                    ],
+                }));
+            }
 
-        if (user.role === 'expert') {
-            setAdminQueues((prev) => ({
-                ...prev,
-                experts: [
-                    {
-                        id: `ver-exp-${Date.now()}`,
-                        name: user.name,
-                        email: user.email,
-                        specialty: user.specialty || 'Dokter Hewan Umum',
-                        specialtyCategory: 'Kesehatan Umum & Kulit',
-                        petFocus: 'Kucing & Anjing',
-                        licenseNumber: user.licenseNumber || 'STRV-PENDING',
-                        documentName: 'strv-registrasi-pakar.pdf',
-                        chatRate: 45000,
-                        hireRate: 180000,
-                        submittedAt: 'Baru saja',
-                        status: 'pending',
-                        note: '',
-                    },
-                    ...prev.experts,
-                ],
-            }));
+            if (user.role === 'expert') {
+                setAdminQueues((prev) => ({
+                    ...prev,
+                    experts: [
+                        {
+                            id: `ver-exp-${Date.now()}`,
+                            name: user.name,
+                            email: user.email,
+                            specialty: user.specialty || 'Dokter Hewan Umum',
+                            specialtyCategory: 'Kesehatan Umum & Kulit',
+                            petFocus: 'Kucing & Anjing',
+                            licenseNumber: user.licenseNumber || 'STRV-PENDING',
+                            documentName: 'strv-registrasi-pakar.pdf',
+                            chatRate: 45000,
+                            hireRate: 180000,
+                            submittedAt: 'Baru saja',
+                            status: 'pending',
+                            note: '',
+                        },
+                        ...prev.experts,
+                    ],
+                }));
+            }
         }
 
         redirectByRole(user.role);
     };
 
-    const handleLogout = () => {
-        clearAuthSession();
+    const handleLogout = async () => {
+        await logoutAccountApi();
         setCurrentUser(null);
         setLoginNotice('');
+        setNotifications([]);
+        setUnreadNotificationsCount(0);
+        setUserOrders(INITIAL_USER_ORDERS);
+        setAiHistory(INITIAL_AI_HISTORY);
+        setWishlistIds([]);
+        setCartItems([]);
     };
+
+    useEffect(() => {
+        const oauthResult = consumeGoogleOAuthFromUrl({ keepOnboardingParams: true });
+        if (!oauthResult.handled) return;
+
+        if (oauthResult.ok && oauthResult.user) {
+            setCurrentUser(oauthResult.user);
+            setLoginNotice(
+                `Berhasil masuk dengan Google sebagai ${oauthResult.user.roleLabel} (${oauthResult.user.email}).`
+            );
+            hydrateUserWorkspace(oauthResult.user);
+            if (!oauthResult.needsOnboarding) {
+                redirectByRole(oauthResult.user.role);
+            }
+            return;
+        }
+
+        if (oauthResult.error) {
+            setLoginNotice(`Login Google gagal: ${oauthResult.error}`);
+        }
+    }, []);
 
     const handleAddSellerProduct = (newProduct) => {
         setProducts((prev) => [newProduct, ...prev]);
@@ -546,7 +736,10 @@ export default function App() {
         }));
     };
 
-    const handleDecideStore = (storeId, status, note) => {
+    const handleDecideStore = async (storeId, status, note) => {
+        if (hasAuthToken() && typeof storeId === 'number') {
+            await decideAdminVerificationApi('store', storeId, status, note);
+        }
         setAdminQueues((prev) => {
             const target = prev.stores.find((s) => s.id === storeId);
             if (target && currentUser && currentUser.email === target.email) {
@@ -559,7 +752,25 @@ export default function App() {
         });
     };
 
-    const handleDecideMedicine = (medId, status, note) => {
+    const handleDecideMedicine = async (medId, status, note) => {
+        if (hasAuthToken() && typeof medId === 'number') {
+            const res = await decideAdminVerificationApi('medicine', medId, status, note);
+            if (res.ok) {
+                setAdminQueues((prev) => ({
+                    ...prev,
+                    medicines: prev.medicines.map((m) => (m.id === medId ? { ...m, status, note } : m)),
+                }));
+                if (status === 'approved') {
+                    const [prodRes, adminRes] = await Promise.all([
+                        fetchProducts(),
+                        fetchAdminDashboardApi(),
+                    ]);
+                    setProducts(adminRes.data?.products || prodRes.data);
+                }
+                return;
+            }
+        }
+
         setAdminQueues((prev) => {
             const target = prev.medicines.find((m) => m.id === medId);
             if (target && status === 'approved') {
@@ -596,7 +807,21 @@ export default function App() {
         });
     };
 
-    const handleDecideExpert = (expId, status, note) => {
+    const handleDecideExpert = async (expId, status, note) => {
+        if (hasAuthToken() && typeof expId === 'number') {
+            const res = await decideAdminVerificationApi('expert', expId, status, note);
+            if (res.ok) {
+                setAdminQueues((prev) => ({
+                    ...prev,
+                    experts: prev.experts.map((e) => (e.id === expId ? { ...e, status, note } : e)),
+                }));
+                if (status === 'verified') {
+                    fetchExperts().then((expRes) => setExperts(expRes.data));
+                }
+                return;
+            }
+        }
+
         setAdminQueues((prev) => {
             const target = prev.experts.find((e) => e.id === expId);
             if (target && status === 'verified') {
@@ -638,27 +863,97 @@ export default function App() {
         });
     };
 
-    const handleToggleProductActive = (productId) => {
+    const handleToggleProductActive = async (productId) => {
+        if (hasAuthToken() && typeof productId === 'number') {
+            const res = await toggleAdminProductActiveApi(productId);
+            if (res.ok && res.data) {
+                setProducts((prev) =>
+                    prev.map((p) =>
+                        p.id === productId ? { ...p, isSuspended: Boolean(res.data.isSuspended) } : p
+                    )
+                );
+                return;
+            }
+        }
         setProducts((prev) =>
             prev.map((p) => (p.id === productId ? { ...p, isSuspended: !p.isSuspended } : p))
         );
     };
 
-    const handleResolveDispute = (disputeId, nextStatus) => {
+    const handleResolveDispute = async (disputeId, nextStatus) => {
+        if (hasAuthToken() && typeof disputeId === 'number') {
+            await resolveAdminDisputeApi(disputeId, nextStatus);
+        }
         setAdminQueues((prev) => ({
             ...prev,
             disputes: prev.disputes.map((d) => (d.id === disputeId ? { ...d, status: nextStatus } : d)),
         }));
     };
 
-    const handleProcessPayout = (payoutId) => {
+    const handleProcessPayout = async (payoutId) => {
+        if (hasAuthToken() && typeof payoutId === 'number') {
+            await processAdminPayoutApi(payoutId);
+        }
         setAdminQueues((prev) => ({
             ...prev,
             payouts: prev.payouts.map((p) => (p.id === payoutId ? { ...p, status: 'processed' } : p)),
         }));
     };
 
-    const handlePayOrder = (orderNumber) => {
+    const handleCreateCategory = async (name, isMedicineCategory = false) => {
+        if (hasAuthToken()) {
+            const res = await createAdminCategoryApi(name, isMedicineCategory);
+            if (res.ok && res.data) {
+                setAdminMasters((prev) => ({
+                    ...prev,
+                    categories: [...prev.categories, res.data],
+                }));
+                setCatalogFilters((prev) => ({
+                    ...prev,
+                    categories: [...(prev.categories || []), res.data],
+                }));
+                return res;
+            }
+            return res;
+        }
+        return { ok: true, source: 'local' };
+    };
+
+    const handleCreatePetType = async (name) => {
+        if (hasAuthToken()) {
+            const res = await createAdminPetTypeApi(name);
+            if (res.ok && res.data) {
+                setAdminMasters((prev) => ({
+                    ...prev,
+                    petTypes: [...prev.petTypes, res.data],
+                }));
+                setCatalogFilters((prev) => ({
+                    ...prev,
+                    petTypes: [...(prev.petTypes || []), res.data],
+                }));
+                return res;
+            }
+            return res;
+        }
+        return { ok: true, source: 'local' };
+    };
+
+    const handlePayOrder = async (orderNumber) => {
+        if (hasAuthToken()) {
+            const res = await payOrderApi(orderNumber);
+            if (res.ok && res.data) {
+                setUserOrders((prev) =>
+                    prev.map((ord) => (ord.orderNumber === orderNumber ? res.data : ord))
+                );
+                fetchNotificationsApi().then((notifRes) => {
+                    if (notifRes.source === 'api') {
+                        setNotifications(notifRes.data);
+                        setUnreadNotificationsCount(notifRes.unreadCount || 0);
+                    }
+                });
+                return res;
+            }
+        }
         setUserOrders((prev) =>
             prev.map((ord) =>
                 ord.orderNumber === orderNumber
@@ -672,9 +967,18 @@ export default function App() {
                     : ord
             )
         );
+        return { ok: true, source: 'local' };
     };
 
-    const handleCompleteStoreOrder = (orderNumber, storeOrderId) => {
+    const handleCompleteStoreOrder = async (orderNumber, storeOrderId) => {
+        if (hasAuthToken() && typeof storeOrderId === 'number') {
+            const res = await completeStoreOrderApi(storeOrderId);
+            if (res.ok) {
+                const ordRes = await fetchMyOrdersApi();
+                if (ordRes.source === 'api') setUserOrders(ordRes.data);
+                return res;
+            }
+        }
         setUserOrders((prev) =>
             prev.map((ord) =>
                 ord.orderNumber === orderNumber
@@ -687,9 +991,21 @@ export default function App() {
                     : ord
             )
         );
+        return { ok: true, source: 'local' };
     };
 
-    const handleSubmitDispute = (disputeData) => {
+    const handleSubmitDispute = async (disputeData) => {
+        if (hasAuthToken() && typeof disputeData.storeOrderId === 'number') {
+            const res = await submitStoreDisputeApi(disputeData.storeOrderId, {
+                reason: disputeData.reason,
+                description: disputeData.description || disputeData.reason,
+            });
+            if (res.ok) {
+                const ordRes = await fetchMyOrdersApi();
+                if (ordRes.source === 'api') setUserOrders(ordRes.data);
+            }
+            return res;
+        }
         setAdminQueues((prev) => ({
             ...prev,
             disputes: [
@@ -707,10 +1023,42 @@ export default function App() {
                 ...prev.disputes,
             ],
         }));
+        return { ok: true, source: 'local' };
     };
 
-    const handleAddArticle = (newArticle) => {
+    const handleAddArticle = async (newArticle) => {
+        if (hasAuthToken()) {
+            const res = await createEducationArticleApi(newArticle);
+            if (res.ok && res.data) {
+                setArticles((prev) => [res.data, ...prev]);
+                return { ok: true, data: res.data, source: 'api' };
+            }
+            if (res.source === 'api') {
+                return res;
+            }
+        }
         setArticles((prev) => [newArticle, ...prev]);
+        return { ok: true, data: newArticle, source: 'local' };
+    };
+
+    const handleMarkNotificationsRead = async (notificationId = 'all') => {
+        await markNotificationReadApi(notificationId);
+        if (notificationId === 'all') {
+            setNotifications((prev) =>
+                prev.map((n) => ({ ...n, isRead: true, readAt: n.readAt || new Date().toISOString() }))
+            );
+            setUnreadNotificationsCount(0);
+        } else {
+            setNotifications((prev) => {
+                const updated = prev.map((n) =>
+                    String(n.id) === String(notificationId)
+                        ? { ...n, isRead: true, readAt: n.readAt || new Date().toISOString() }
+                        : n
+                );
+                setUnreadNotificationsCount(updated.filter((n) => !n.isRead && !n.readAt).length);
+                return updated;
+            });
+        }
     };
 
     const handleAddComment = (articleId, comment) => {
@@ -749,6 +1097,7 @@ export default function App() {
                     onOpenLogin={() => navigateToPath('/login')}
                     onLogout={handleLogout}
                     onOpenNotifications={() => setNotificationsOpen(true)}
+                    unreadNotificationsCount={unreadNotificationsCount}
                     cartCount={cartCount}
                     cartBump={cartBump}
                     searchQuery={searchQuery}
@@ -760,9 +1109,11 @@ export default function App() {
                 <SellerDashboardPage
                     allProducts={products}
                     pendingMedicines={adminQueues.medicines}
+                    catalogFilters={catalogFilters}
                     currentUser={currentUser}
                     onAddSellerProduct={handleAddSellerProduct}
                     onSubmitMedicineForReview={handleSubmitMedicineForReview}
+                    onRefreshCatalog={() => fetchProducts().then((r) => setProducts(r.data))}
                     onNavigatePath={navigateToPath}
                     onLogout={handleLogout}
                 />
@@ -778,12 +1129,15 @@ export default function App() {
                     currentUser={currentUser}
                     allProducts={products}
                     adminQueues={adminQueues}
+                    adminMasters={adminMasters}
                     onDecideStore={handleDecideStore}
                     onDecideMedicine={handleDecideMedicine}
                     onDecideExpert={handleDecideExpert}
                     onToggleProductActive={handleToggleProductActive}
                     onResolveDispute={handleResolveDispute}
                     onProcessPayout={handleProcessPayout}
+                    onCreateCategory={handleCreateCategory}
+                    onCreatePetType={handleCreatePetType}
                     onNavigatePath={navigateToPath}
                     onLogout={handleLogout}
                 />
@@ -825,6 +1179,14 @@ export default function App() {
                         }
                         if (wasDirect) setDirectCheckoutProduct(null);
                         else setCartItems([]);
+                        if (hasAuthToken()) {
+                            fetchNotificationsApi().then((notifRes) => {
+                                if (notifRes.source === 'api') {
+                                    setNotifications(notifRes.data);
+                                    setUnreadNotificationsCount(notifRes.unreadCount || 0);
+                                }
+                            });
+                        }
                     }}
                     onNavigatePath={navigateToPath}
                 />
@@ -898,7 +1260,7 @@ export default function App() {
                             />
                         ) : activePage === 'expert-detail' ? (
                             <ExpertDetailPage
-                                expert={experts.find((e) => e.id === selectedExpertId) || null}
+                                expert={experts.find((e) => String(e.id) === String(selectedExpertId)) || null}
                                 allExperts={experts}
                                 currentUser={currentUser}
                                 extraReviewsByExpert={extraReviewsByExpert}
@@ -911,7 +1273,9 @@ export default function App() {
                             <ProductDetailPage
                                 product={
                                     publicProducts.find(
-                                        (p) => p.slug === selectedProductSlug || p.id === selectedProductSlug
+                                        (p) =>
+                                            String(p.slug) === String(selectedProductSlug) ||
+                                            String(p.id) === String(selectedProductSlug)
                                     ) || null
                                 }
                                 allProducts={publicProducts}
@@ -931,7 +1295,9 @@ export default function App() {
                             <ArticleDetailPage
                                 article={
                                     articles.find(
-                                        (a) => a.slug === selectedArticleSlug || a.id === selectedArticleSlug
+                                        (a) =>
+                                            String(a.slug) === String(selectedArticleSlug) ||
+                                            String(a.id) === String(selectedArticleSlug)
                                     ) || null
                                 }
                                 allArticles={articles}
@@ -1268,7 +1634,7 @@ export default function App() {
                 cartItems={cartItems}
                 onUpdateQty={handleUpdateCartQty}
                 onRemoveItem={handleRemoveCartItem}
-                onClearCart={() => setCartItems([])}
+                onClearCart={handleClearCart}
                 onCheckout={handleCartCheckout}
             />
 
@@ -1340,6 +1706,9 @@ export default function App() {
                 open={notificationsOpen}
                 onClose={() => setNotificationsOpen(false)}
                 apiSource={apiSource}
+                notifications={notifications}
+                onMarkAllRead={() => handleMarkNotificationsRead('all')}
+                onMarkItemRead={(id) => handleMarkNotificationsRead(id)}
             />
         </div>
     );

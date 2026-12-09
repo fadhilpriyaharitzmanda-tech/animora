@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CATEGORIES, PET_TYPES, formatRupiah } from '../data/animoraData';
 import {
     ArrowLeftIcon,
@@ -18,12 +18,15 @@ export default function AdminDashboardPage({
     currentUser,
     allProducts,
     adminQueues,
+    adminMasters = null,
     onDecideStore,
     onDecideMedicine,
     onDecideExpert,
     onToggleProductActive,
     onResolveDispute,
     onProcessPayout,
+    onCreateCategory,
+    onCreatePetType,
     onNavigatePath,
     onLogout,
 }) {
@@ -40,6 +43,15 @@ export default function AdminDashboardPage({
     const [petTypes, setPetTypes] = useState(PET_TYPES);
     const [newCategoryName, setNewCategoryName] = useState('');
     const [newPetTypeName, setNewPetTypeName] = useState('');
+
+    useEffect(() => {
+        if (Array.isArray(adminMasters?.categories) && adminMasters.categories.length > 0) {
+            setCategories(adminMasters.categories.map((c) => (typeof c === 'string' ? c : c.name)));
+        }
+        if (Array.isArray(adminMasters?.petTypes) && adminMasters.petTypes.length > 0) {
+            setPetTypes(adminMasters.petTypes.map((p) => (typeof p === 'string' ? p : p.name)));
+        }
+    }, [adminMasters]);
 
     const pendingStoresCount = adminQueues.stores.filter((s) => s.status === 'pending').length;
     const pendingMedicinesCount = adminQueues.medicines.filter((m) => m.status === 'pending').length;
@@ -628,12 +640,20 @@ export default function AdminDashboardPage({
                                         ))}
                                     </div>
                                     <form
-                                        onSubmit={(e) => {
+                                        onSubmit={async (e) => {
                                             e.preventDefault();
-                                            if (!newCategoryName.trim()) return;
-                                            if (!categories.includes(newCategoryName.trim())) {
-                                                setCategories((prev) => [...prev, newCategoryName.trim()]);
-                                                setAdminNotice(`Kategori "${newCategoryName.trim()}" ditambahkan.`);
+                                            const trimmed = newCategoryName.trim();
+                                            if (!trimmed) return;
+                                            if (!categories.includes(trimmed)) {
+                                                const res = onCreateCategory ? await onCreateCategory(trimmed) : { ok: true };
+                                                if (res?.ok !== false) {
+                                                    setCategories((prev) =>
+                                                        prev.includes(trimmed) ? prev : [...prev, trimmed]
+                                                    );
+                                                    setAdminNotice(`Kategori "${trimmed}" ditambahkan.`);
+                                                } else {
+                                                    setAdminNotice(res?.message || 'Gagal menambah kategori.');
+                                                }
                                             }
                                             setNewCategoryName('');
                                         }}
@@ -668,12 +688,20 @@ export default function AdminDashboardPage({
                                         ))}
                                     </div>
                                     <form
-                                        onSubmit={(e) => {
+                                        onSubmit={async (e) => {
                                             e.preventDefault();
-                                            if (!newPetTypeName.trim()) return;
-                                            if (!petTypes.includes(newPetTypeName.trim())) {
-                                                setPetTypes((prev) => [...prev, newPetTypeName.trim()]);
-                                                setAdminNotice(`Jenis hewan "${newPetTypeName.trim()}" ditambahkan.`);
+                                            const trimmed = newPetTypeName.trim();
+                                            if (!trimmed) return;
+                                            if (!petTypes.includes(trimmed)) {
+                                                const res = onCreatePetType ? await onCreatePetType(trimmed) : { ok: true };
+                                                if (res?.ok !== false) {
+                                                    setPetTypes((prev) =>
+                                                        prev.includes(trimmed) ? prev : [...prev, trimmed]
+                                                    );
+                                                    setAdminNotice(`Jenis hewan "${trimmed}" ditambahkan.`);
+                                                } else {
+                                                    setAdminNotice(res?.message || 'Gagal menambah jenis hewan.');
+                                                }
                                             }
                                             setNewPetTypeName('');
                                         }}

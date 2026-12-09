@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { formatRupiah } from '../data/animoraData';
+import { createCheckoutOrderApi, hasAuthToken, validatePromoCodeApi } from '../services/api';
 import {
     ArrowLeftIcon,
     CheckIcon,
@@ -47,13 +48,15 @@ export default function CheckoutPage({
 }) {
     const [step, setStep] = useState(1); // 1: Pengiriman, 2: Pembayaran, 3: Tinjau
     const [formError, setFormError] = useState('');
+    const [isPlacingOrder, setIsPlacingOrder] = useState(false);
     const [orderSuccess, setOrderSuccess] = useState(null);
 
     const [contactEmail, setContactEmail] = useState(currentUser?.email || 'rina.kusuma@animora.id');
     const [fullName, setFullName] = useState(currentUser?.name || 'Rina Kusuma');
+    const [phone, setPhone] = useState(currentUser?.phone || '081234567890');
     const [addressLine1, setAddressLine1] = useState('Jl. Diponegoro No. 48, Citarum');
     const [addressLine2, setAddressLine2] = useState('Dekat Taman Lansia, pagar putih');
-    const [city, setCity] = useState('Bandung');
+    const [city, setCity] = useState(currentUser?.city || 'Bandung');
     const [province, setProvince] = useState('Jawa Barat');
     const [postalCode, setPostalCode] = useState('40115');
     const [shippingByStore, setShippingByStore] = useState({});
@@ -62,13 +65,17 @@ export default function CheckoutPage({
     const [paymentId, setPaymentId] = useState('va');
     const [promoInput, setPromoInput] = useState('ANIMORA10');
     const [discountApplied, setDiscountApplied] = useState(false);
+    const [discountAmountOverride, setDiscountAmountOverride] = useState(null);
 
     const storeGroups = useMemo(() => {
         const map = new Map();
         items.forEach((entry) => {
             const storeName = entry.product.sellerName || 'Toko Resmi Animora';
-            if (!map.has(storeName)) {
-                map.set(storeName, {
+            const storeKey = String(entry.product.storeId || storeName);
+            if (!map.has(storeKey)) {
+                map.set(storeKey, {
+                    storeKey,
+                    storeId: entry.product.storeId || null,
                     storeName,
                     isMedicineStore: Boolean(
                         entry.product.isMedicine || entry.product.sellerType?.includes('Obat')
@@ -77,13 +84,13 @@ export default function CheckoutPage({
                     subtotal: 0,
                 });
             }
-            const group = map.get(storeName);
+            const group = map.get(storeKey);
             group.items.push(entry);
             group.subtotal += entry.product.price * entry.qty;
         });
 
         return Array.from(map.values()).map((group) => {
-            const selectedShippingId = shippingByStore[group.storeName] || 'reguler';
+            const selectedShippingId = shippingByStore[group.storeKey] || 'reguler';
             const shippingOption =
                 SHIPPING_OPTIONS.find((s) => s.id === selectedShippingId) || SHIPPING_OPTIONS[0];
             return {
@@ -101,33 +108,116 @@ export default function CheckoutPage({
         return storeGroups.reduce((sum, group) => sum + group.shippingOption.cost, 0);
     }, [storeGroups]);
 
-    const discountAmount = discountApplied ? Math.round(subtotal * 0.1) : 0;
+    const discountAmount = discountApplied
+        ? (discountAmountOverride ?? Math.min(50000, Math.round(subtotal * 0.1)))
+        : 0;
     const grandTotal = Math.max(0, subtotal + shippingCost - discountAmount);
     const containsMedicine = items.some((entry) => entry.product.isMedicine);
 
     const handleContinueToPayment = (e) => {
         e.preventDefault();
-        if (!contactEmail.trim() || !fullName.trim() || !addressLine1.trim() || !city.trim() || !postalCode.trim()) {
-            setFormError('Mohon lengkapi email, nama penerima, alamat utama, kota, dan kode pos.');
+        if (
+            !contactEmail.trim() ||
+            !fullName.trim() ||
+            !phone.trim() ||
+            !addressLine1.trim() ||
+            !city.trim() ||
+            !postalCode.trim()
+        ) {
+            setFormError('Mohon lengkapi email, nama penerima, nomor HP, alamat utama, kota, dan kode pos.');
             return;
         }
         setFormError('');
         setStep(2);
     };
 
-    const handleApplyPromo = () => {
-        if (promoInput.trim().toUpperCase() === 'ANIMORA10') {
+    const handleApplyPromo = async () => {
+        const code = promoInput.trim().toUpperCase();
+        if (!code) {
+            setDiscountApplied(false);
+            setDiscountAmountOverride(null);
+            setFormError('Masukkan kode promo terlebih dahulu.');
+            return;
+        }
+
+        if (hasAuthToken()) {
+            const res = await validatePromoCodeApi(code, subtotal);
+            if (res.ok && res.data) {
+                setDiscountApplied(true);
+                setDiscountAmountOverride(res.data.discountAmount);
+                setFormError('');
+                return;
+            }
+            if (res.source === 'api') {
+                setDiscountApplied(false);
+                setDiscountAmountOverride(null);
+                setFormError(res.message || 'Kode promo tidak berlaku.');
+                return;
+            }
+        }
+
+        if (code === 'ANIMORA10') {
             setDiscountApplied(true);
+            setDiscountAmountOverride(null);
             setFormError('');
         } else {
             setDiscountApplied(false);
+            setDiscountAmountOverride(null);
             setFormError('Gunakan kode ANIMORA10 untuk potongan 10%.');
         }
     };
 
-    const handlePlaceOrder = () => {
-        const orderNumber = `ORD-ANM-${Math.floor(10000 + Math.random() * 89999)}`;
+    const handlePlaceOrder = async () => {
+        setFormError('');
         const paymentTitle = PAYMENT_METHODS.find((m) => m.id === paymentId)?.title || 'Virtual Account';
+
+        if (hasAuthToken() && items.every((entry) => typeof entry.product?.id === 'number')) {
+            setIsPlacingOrder(true);
+            const shippingMethodsPayload = {};
+            storeGroups.forEach((group) => {
+                if (group.storeId) {
+                    shippingMethodsPayload[String(group.storeId)] = group.shippingOption.id;
+                }
+            });
+
+            const res = await createCheckoutOrderApi({
+                payment_method: paymentId,
+                promo_code: discountApplied ? promoInput.trim().toUpperCase() : null,
+                shipping_methods: shippingMethodsPayload,
+                items: items.map((entry) => ({
+                    product_id: entry.product.id,
+                    qty: entry.qty,
+                })),
+                shipping_address: {
+                    recipient_name: fullName.trim(),
+                    phone: phone.trim(),
+                    address_line_1: addressLine1.trim(),
+                    address_line_2: addressLine2.trim() || null,
+                    city: city.trim(),
+                    province: province.trim(),
+                    postal_code: postalCode.trim(),
+                },
+            });
+            setIsPlacingOrder(false);
+
+            if (!res.ok && res.source === 'api') {
+                setFormError(res.message || 'Gagal memproses pesanan checkout ke server.');
+                return;
+            }
+
+            if (res.ok && res.data) {
+                setOrderSuccess({
+                    orderNumber: res.data.orderNumber,
+                    total: res.data.grandTotal,
+                    paymentTitle: res.data.paymentMethod || paymentTitle,
+                    storeCount: res.data.storeOrders?.length || storeGroups.length,
+                });
+                onCompleteOrder(isDirectBuy, res.data);
+                return;
+            }
+        }
+
+        const orderNumber = `ORD-ANM-${Math.floor(10000 + Math.random() * 89999)}`;
         const isImmediateProcess = paymentId === 'cod';
 
         const createdOrder = {
@@ -323,21 +413,39 @@ export default function CheckoutPage({
                             <form onSubmit={handleContinueToPayment} className="mt-7 space-y-6">
                                 <div>
                                     <h2 className="text-[15px] font-semibold text-[#111111]">Informasi Kontak</h2>
-                                    <div className="mt-3">
-                                        <label
-                                            htmlFor="checkout-email"
-                                            className="mb-1.5 block text-[11.5px] font-medium text-[#595959]"
-                                        >
-                                            Alamat Email
-                                        </label>
-                                        <input
-                                            id="checkout-email"
-                                            type="email"
-                                            value={contactEmail}
-                                            onChange={(e) => setContactEmail(e.target.value)}
-                                            placeholder="email@animora.id"
-                                            className="min-h-[46px] w-full rounded-xl border border-[#E5E5E5] bg-white px-4 text-[13.5px] text-[#111111] placeholder:text-[#737373]"
-                                        />
+                                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                        <div>
+                                            <label
+                                                htmlFor="checkout-email"
+                                                className="mb-1.5 block text-[11.5px] font-medium text-[#595959]"
+                                            >
+                                                Alamat Email
+                                            </label>
+                                            <input
+                                                id="checkout-email"
+                                                type="email"
+                                                value={contactEmail}
+                                                onChange={(e) => setContactEmail(e.target.value)}
+                                                placeholder="email@animora.id"
+                                                className="min-h-[46px] w-full rounded-xl border border-[#E5E5E5] bg-white px-4 text-[13.5px] text-[#111111] placeholder:text-[#737373]"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label
+                                                htmlFor="checkout-phone"
+                                                className="mb-1.5 block text-[11.5px] font-medium text-[#595959]"
+                                            >
+                                                Nomor Telepon / WhatsApp
+                                            </label>
+                                            <input
+                                                id="checkout-phone"
+                                                type="tel"
+                                                value={phone}
+                                                onChange={(e) => setPhone(e.target.value)}
+                                                placeholder="081234567890"
+                                                className="min-h-[46px] w-full rounded-xl border border-[#E5E5E5] bg-white px-4 text-[13.5px] text-[#111111] placeholder:text-[#737373]"
+                                            />
+                                        </div>
                                     </div>
                                 </div>
 
@@ -424,7 +532,7 @@ export default function CheckoutPage({
                                                     onChange={(e) =>
                                                         setShippingByStore((prev) => ({
                                                             ...prev,
-                                                            [group.storeName]: e.target.value,
+                                                            [group.storeKey]: e.target.value,
                                                         }))
                                                     }
                                                     className="min-h-[40px] cursor-pointer rounded-xl border border-[#E5E5E5] bg-[#F5F5F5] px-3.5 text-[12.5px] font-medium text-[#111111]"
@@ -625,20 +733,26 @@ export default function CheckoutPage({
                                     </div>
                                 </div>
 
+                                {formError && <p className="text-[12.5px] font-medium text-[#991B1B]">{formError}</p>}
+
                                 <div className="flex items-center gap-3">
                                     <button
                                         type="button"
                                         onClick={() => setStep(2)}
-                                        className="min-h-[48px] rounded-xl border border-[#E5E5E5] bg-white px-5 text-[13px] font-medium text-[#111111] hover:border-[#111111]"
+                                        disabled={isPlacingOrder}
+                                        className="min-h-[48px] rounded-xl border border-[#E5E5E5] bg-white px-5 text-[13px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-60"
                                     >
                                         Kembali
                                     </button>
                                     <button
                                         type="button"
                                         onClick={handlePlaceOrder}
-                                        className="min-h-[48px] flex-1 rounded-xl bg-[#111111] px-6 text-[14px] font-semibold text-white transition-colors hover:bg-[#2B2B2B]"
+                                        disabled={isPlacingOrder}
+                                        className="min-h-[48px] flex-1 rounded-xl bg-[#111111] px-6 text-[14px] font-semibold text-white transition-colors hover:bg-[#2B2B2B] disabled:opacity-60"
                                     >
-                                        Bayar &amp; Buat Pesanan ({formatRupiah(grandTotal)})
+                                        {isPlacingOrder
+                                            ? 'Memproses Pesanan...'
+                                            : `Bayar & Buat Pesanan (${formatRupiah(grandTotal)})`}
                                     </button>
                                 </div>
                             </div>

@@ -17,7 +17,8 @@ Tujuan utama Animora adalah menyederhanakan perjalanan pemilik hewan dalam:
 Berdasarkan konfigurasi proyek pada `composer.json` dan `package.json`:
 - **Backend Framework**: Laravel `^13.17` (PHP `^8.3`)
 - **Frontend Styling & Build**: Tailwind CSS v4 (`@tailwindcss/vite` `^4.0.0`) + Vite `^8.0.0`
-- **Database**: Relational DB (SQLite untuk pengembangan lokal / MySQL atau PostgreSQL untuk produksi)
+- **Database**: **Supabase (PostgreSQL 17)** melalui koneksi `pgsql` Supavisor Pooler (`ap-southeast-1`) dengan penerapan *Row Level Security (RLS)* pada schema `public`.
+- **Autentikasi & OAuth**: Email/Password + **Login Google melalui Google Cloud Console (OAuth 2.0)** pada portal pengguna, penjual, penjual obat, dan ahli pakar (`/login`, `/register`), sementara `/admin/login` tetap memakai jalur terpisah khusus Administrator.
 - **Integrasi AI Agent**: Multimodal Vision LLM API (menerima unggahan foto hewan + konteks gejala singkat, menghasilkan output terstruktur berisi indikasi awal, saran perawatan, tingkat urgensi, serta *query* rekomendasi produk/obat dari katalog Animora)
 - **Real-time Communication (Chat Pakar)**: Laravel Reverb / WebSockets atau *polling* terstruktur pada modul konsultasi
 - **Payment & Media Storage**: Payment Gateway lokal (Midtrans/Xendit) dan Storage publik/privat untuk foto produk, dokumen verifikasi, serta foto unggahan AI Scan.
@@ -98,7 +99,7 @@ Animora membedakan dua mode interaksi dengan Ahli Pakar:
 
 Berikut entitas inti yang direkomendasikan untuk tahap implementasi migrasi Laravel:
 
-1. **`users`**: `id`, `name`, `email`, `password`, `role` (`user`, `admin`, `seller`, `medicine_seller`, `expert`), `avatar`, `phone`, `created_at`.
+1. **`users`**: `id`, `name`, `email`, `password` (nullable untuk akun Google), `google_id` (unique nullable), `auth_provider` (`email`, `google`), `role` (`user`, `admin`, `seller`, `medicine_seller`, `expert`), `avatar`, `phone`, `created_at`.
 2. **`stores`**: `id`, `user_id`, `name`, `slug`, `type` (`general`, `medicine`), `verification_status` (`pending`, `verified`, `rejected`), `verification_document_path`, `verified_by`, `verified_at`, `city`.
 3. **`expert_profiles`**: `id`, `user_id`, `specialty`, `pet_focus`, `bio`, `license_number`, `certificate_path`, `verification_status`, `chat_rate`, `hire_rate`, `is_available`.
 4. **`categories` & `pet_types`**: Pengelompokan kategori barang (Makanan, Perlengkapan, Aksesoris, Obat Dokter) dan jenis hewan.

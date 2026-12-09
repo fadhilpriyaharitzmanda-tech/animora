@@ -12,6 +12,7 @@ export default function Header({
     onOpenLogin,
     onLogout,
     onOpenNotifications,
+    unreadNotificationsCount = 0,
     cartCount,
     cartBump,
     searchQuery,
@@ -173,9 +174,14 @@ export default function Header({
                             type="button"
                             onClick={onOpenNotifications}
                             aria-label="Informasi dan status REST API Animora"
-                            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#111111] transition-colors hover:bg-[#F5F5F5]"
+                            className="relative inline-flex h-10 w-10 items-center justify-center rounded-full text-[#111111] transition-colors hover:bg-[#F5F5F5]"
                         >
                             <BellIcon className="h-[18px] w-[18px]" />
+                            {unreadNotificationsCount > 0 && (
+                                <span className="absolute top-1.5 right-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#111111] px-1 text-[10px] font-semibold text-white">
+                                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                                </span>
+                            )}
                         </button>
 
                         <button

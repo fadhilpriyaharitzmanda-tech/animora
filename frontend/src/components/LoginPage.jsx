@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { loginAccount } from '../services/api';
-import { ArrowLeftIcon, EyeIcon, EyeOffIcon } from './Icons';
+import React, { useEffect, useState } from 'react';
+import { consumeGoogleOAuthFromUrl, loginAccount, startGoogleOAuth } from '../services/api';
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, GoogleIcon } from './Icons';
 import { LoginRoleVisual } from './LoginVisuals';
 
 const PORTAL_ROLES = [
@@ -59,7 +59,26 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
     const [adminPin, setAdminPin] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isGoogleLoading, setIsGoogleLoading] = useState(false);
     const [feedback, setFeedback] = useState({ type: '', message: '' });
+
+    useEffect(() => {
+        if (isAdminRoute) return;
+        const oauthResult = consumeGoogleOAuthFromUrl();
+        if (!oauthResult.handled) return;
+
+        if (oauthResult.ok && oauthResult.user) {
+            onLoginSuccess(oauthResult.user);
+            return;
+        }
+
+        if (oauthResult.error) {
+            setFeedback({
+                type: 'error',
+                message: oauthResult.error,
+            });
+        }
+    }, [isAdminRoute, onLoginSuccess]);
 
     const activeRole = isAdminRoute
         ? ADMIN_ROLE
@@ -97,12 +116,32 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
         }
 
         onLoginSuccess({
+            ...result.data,
             name: result.data.name || email.split('@')[0],
-            email: email.trim(),
-            role: activeRole.id,
-            roleLabel: activeRole.shortLabel,
+            email: result.data.email || email.trim(),
+            role: result.data.role || activeRole.id,
+            roleLabel: result.data.roleLabel || activeRole.shortLabel,
             source: result.source,
         });
+    };
+
+    const handleGoogleLogin = async () => {
+        if (isAdminRoute) return;
+        setIsGoogleLoading(true);
+        setFeedback({ type: '', message: '' });
+
+        const res = await startGoogleOAuth({
+            role: activeRole.id,
+            mode: 'login',
+        });
+
+        if (!res.ok) {
+            setIsGoogleLoading(false);
+            setFeedback({
+                type: 'error',
+                message: res.message || 'Gagal memulai login Google.',
+            });
+        }
     };
 
     return (
@@ -171,7 +210,7 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
                 </section>
 
                 {/* Right Form Panel */}
-                <section className="flex flex-col justify-center px-2 py-2 sm:px-4 lg:col-span-6 lg:px-5">
+                <section className="flex flex-col justify-center px-2 py-2 sm:px-4 lg:col-span-6 lg:overflow-y-auto lg:px-5">
                     <div className="mx-auto w-full max-w-[400px]">
                         <div className="mb-4 flex items-center justify-between lg:hidden">
                             <button
@@ -188,15 +227,15 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
                             <img
                                 src="/images/animora-logo.png"
                                 alt="animora"
-                                className="h-9 w-auto object-contain mix-blend-multiply"
+                                className="h-8 w-auto object-contain mix-blend-multiply"
                             />
                         </div>
 
-                        <div className="mt-4 text-center">
-                            <h2 className="text-[24px] font-bold tracking-tight text-[#111111]">
+                        <div className="mt-3 text-center">
+                            <h2 className="text-[22px] font-bold tracking-tight text-[#111111]">
                                 {isAdminRoute ? 'Login Administrator' : 'Selamat Datang'}
                             </h2>
-                            <p className="mt-1 text-[13px] text-[#595959]">
+                            <p className="mt-0.5 text-[13px] text-[#595959]">
                                 {isAdminRoute
                                     ? 'URL khusus admin (/admin/login) terpisah dari portal pengguna'
                                     : `Silakan masuk sebagai ${activeRole.shortLabel}`}
@@ -204,7 +243,7 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
                         </div>
 
                         {!isAdminRoute && (
-                            <div className="mt-4">
+                            <div className="mt-3">
                                 <p className="mb-1.5 text-[12px] font-medium text-[#595959]">Pilih jenis akun:</p>
                                 <div className="grid grid-cols-2 gap-2">
                                     {PORTAL_ROLES.map((role) => {
@@ -218,7 +257,7 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
                                                     setFeedback({ type: '', message: '' });
                                                 }}
                                                 aria-pressed={isSelected}
-                                                className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
+                                                className={`min-h-[36px] rounded-xl border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
                                                     isSelected
                                                         ? 'border-[#111111] bg-[#111111] text-white'
                                                         : 'border-[#E5E5E5] bg-white text-[#595959] hover:border-[#111111] hover:text-[#111111]'
@@ -232,7 +271,7 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
                             </div>
                         )}
 
-                        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+                        <form onSubmit={handleSubmit} className="mt-3.5 space-y-2.5">
                             <div>
                                 <label htmlFor="login-email" className="sr-only">
                                     Alamat Email
@@ -323,8 +362,8 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
 
                             <button
                                 type="submit"
-                                disabled={isSubmitting}
-                                className="min-h-[44px] w-full rounded-xl bg-[#111111] px-5 py-2.5 text-[14px] font-semibold text-white transition-colors hover:bg-[#2B2B2B] disabled:opacity-60"
+                                disabled={isSubmitting || isGoogleLoading}
+                                className="min-h-[42px] w-full rounded-xl bg-[#111111] px-5 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-[#2B2B2B] disabled:opacity-60"
                             >
                                 {isSubmitting
                                     ? 'Memproses...'
@@ -336,7 +375,27 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
 
                         {!isAdminRoute && (
                             <>
-                                <p className="mt-5 text-center text-[13px] text-[#595959]">
+                                <div className="my-2.5 flex items-center gap-3 text-[11px] font-medium text-[#737373]">
+                                    <span className="h-px flex-1 bg-[#E5E5E5]" />
+                                    <span>atau</span>
+                                    <span className="h-px flex-1 bg-[#E5E5E5]" />
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={handleGoogleLogin}
+                                    disabled={isSubmitting || isGoogleLoading}
+                                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-2.5 rounded-xl border border-[#E5E5E5] bg-white px-4 py-2 text-[13px] font-semibold text-[#111111] transition-colors hover:border-[#111111] hover:bg-[#FAFAFA] disabled:opacity-60"
+                                >
+                                    <GoogleIcon className="h-4 w-4 text-[#111111]" />
+                                    <span>
+                                        {isGoogleLoading
+                                            ? 'Menghubungkan ke Google...'
+                                            : `Masuk dengan Google (${activeRole.shortLabel})`}
+                                    </span>
+                                </button>
+
+                                <p className="mt-3 text-center text-[13px] text-[#595959]">
                                     Belum punya akun?{' '}
                                     <button
                                         type="button"
@@ -347,7 +406,7 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
                                     </button>
                                 </p>
 
-                                <div className="mt-4 border-t border-[#E5E5E5] pt-3.5 text-center">
+                                <div className="mt-2.5 border-t border-[#E5E5E5] pt-2.5 text-center">
                                     <button
                                         type="button"
                                         onClick={() => onNavigatePath('/admin/login')}

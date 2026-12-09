@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AI_SCAN_PRESETS, ROLES_SPEC, formatRupiah } from '../data/animoraData';
-import { submitAiScan } from '../services/api';
+import {
+    createConsultationApi,
+    hasAuthToken,
+    sendConsultationMessageApi,
+    submitAiScan,
+} from '../services/api';
 import { CameraIcon, ChatIcon, CloseIcon, HeartIcon, MedicalCrossIcon } from './Icons';
 import { ProductVisual } from './ProductVisuals';
 
@@ -705,6 +710,7 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
     const [mode, setMode] = useState(initialMode);
     const [chatInput, setChatInput] = useState('');
     const [messages, setMessages] = useState([]);
+    const [chatConsultationId, setChatConsultationId] = useState(null);
     const [hirePetName, setHirePetName] = useState('');
     const [hireSchedule, setHireSchedule] = useState('');
     const [hireNotes, setHireNotes] = useState('');
@@ -714,6 +720,7 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
         if (expert?.id) setSelectedExpertId(expert.id);
         setMode(initialMode);
         setHireFeedback('');
+        setChatConsultationId(null);
         const chosen = expert || experts[0];
         if (!chosen) return;
         setMessages([
@@ -726,16 +733,46 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
         ]);
     }, [expert, experts, initialMode, attachedScanLabel, open]);
 
-    const currentExpert = experts.find((e) => e.id === selectedExpertId) || experts[0];
+    const currentExpert = experts.find((e) => String(e.id) === String(selectedExpertId)) || experts[0];
     if (!currentExpert) return null;
 
-    const handleSendMessage = (e) => {
+    const handleSendMessage = async (e) => {
         e.preventDefault();
         const trimmed = chatInput.trim();
         if (!trimmed) return;
         const nextMessages = [...messages, { sender: 'user', text: trimmed }];
         setMessages(nextMessages);
         setChatInput('');
+
+        if (hasAuthToken() && typeof currentExpert.id === 'number') {
+            if (typeof chatConsultationId === 'number') {
+                const res = await sendConsultationMessageApi(chatConsultationId, {
+                    message_type: 'text',
+                    message: trimmed,
+                });
+                if (!res.ok && res.message) {
+                    setMessages((prev) => [...prev, { sender: 'expert', text: `Catatan sistem: ${res.message}` }]);
+                }
+                return;
+            }
+
+            const res = await createConsultationApi({
+                expert_profile_id: currentExpert.id,
+                type: 'chat',
+                pet_name_type: 'Hewan Peliharaan',
+                notes: attachedScanLabel ? `Lampiran Mora AI: ${attachedScanLabel}` : undefined,
+                initial_message: trimmed,
+            });
+            if (res.ok && res.data?.id) {
+                setChatConsultationId(res.data.id);
+                return;
+            }
+            if (res.source === 'api' && res.message) {
+                setMessages((prev) => [...prev, { sender: 'expert', text: `Catatan sistem: ${res.message}` }]);
+                return;
+            }
+        }
+
         window.setTimeout(() => {
             setMessages((prev) => [
                 ...prev,
@@ -747,12 +784,47 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
         }, 400);
     };
 
-    const handleHireSubmit = (e) => {
+    const handleHireSubmit = async (e) => {
         e.preventDefault();
         if (!hirePetName.trim() || !hireSchedule.trim()) {
             setHireFeedback('Mohon isi nama/jenis hewan dan jadwal yang diinginkan.');
             return;
         }
+
+        if (hasAuthToken() && typeof currentExpert.id === 'number') {
+            const parsedMs = Date.parse(hireSchedule.trim());
+            const scheduledIso = Number.isNaN(parsedMs)
+                ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+                : new Date(parsedMs).toISOString();
+            const combinedNotes = [
+                hireNotes.trim(),
+                Number.isNaN(parsedMs) ? `Jadwal pilihan user: ${hireSchedule.trim()}` : '',
+                attachedScanLabel ? `Lampiran AI Scan: ${attachedScanLabel}` : '',
+            ]
+                .filter(Boolean)
+                .join('\n');
+
+            const res = await createConsultationApi({
+                expert_profile_id: currentExpert.id,
+                type: 'hire',
+                pet_name_type: hirePetName.trim(),
+                notes: combinedNotes,
+                scheduled_at: scheduledIso,
+            });
+
+            if (res.ok && res.data) {
+                setHireFeedback(
+                    `Permintaan hire #${res.data.code} untuk ${currentExpert.name} berhasil diajukan dan menunggu persetujuan pakar.`
+                );
+                setHirePetName('');
+                setHireSchedule('');
+                setHireNotes('');
+                return;
+            }
+            setHireFeedback(res.message || 'Gagal mengajukan permintaan hire pakar.');
+            return;
+        }
+
         setHireFeedback(
             `Permintaan hire untuk ${currentExpert.name} (${hirePetName} pada ${hireSchedule}) berhasil dicatat sebagai pratinjau.`
         );
@@ -766,9 +838,12 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
                         <button
                             key={item.id}
                             type="button"
-                            onClick={() => setSelectedExpertId(item.id)}
+                            onClick={() => {
+                                setSelectedExpertId(item.id);
+                                setChatConsultationId(null);
+                            }}
                             className={`rounded-full border px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
-                                item.id === currentExpert.id
+                                String(item.id) === String(currentExpert.id)
                                     ? 'border-[#111111] bg-[#111111] text-white'
                                     : 'border-[#E5E5E5] bg-white text-[#595959] hover:border-[#111111]'
                             }`}
@@ -1070,24 +1145,85 @@ export function RolesDialog({ open, onClose }) {
     );
 }
 
-export function NotificationsDialog({ open, onClose, apiSource }) {
+export function NotificationsDialog({
+    open,
+    onClose,
+    apiSource,
+    notifications = [],
+    onMarkAllRead,
+    onMarkItemRead,
+}) {
+    const unreadCount = notifications.filter((n) => !n.readAt).length;
+
     return (
-        <DialogShell open={open} onClose={onClose} title="Informasi Platform & Koneksi API" maxWidth="max-w-lg">
+        <DialogShell open={open} onClose={onClose} title="Notifikasi & Status Platform" maxWidth="max-w-lg">
             <div className="space-y-3 text-[12px]">
                 <div className="rounded-xl bg-[#F5F5F5] p-4">
                     <p className="font-semibold text-[#111111]">
-                        Status Sumber Data: {apiSource === 'api' ? 'Terhubung ke Laravel REST API (/api)' : 'Mode Data Lokal Frontend (Backend Offline)'}
+                        Status Sumber Data:{' '}
+                        {apiSource === 'api'
+                            ? 'Terhubung ke Laravel REST API (/api)'
+                            : 'Mode Data Lokal Frontend (Backend Offline)'}
                     </p>
                     <p className="mt-1 leading-relaxed text-[#595959]">
-                        Frontend React berjalan terpisah di folder frontend/ dan terhubung ke backend/routes/api.php melalui proxy /api.
+                        Frontend React terhubung ke endpoint Laravel REST API dan PostgreSQL Supabase melalui proxy /api.
                     </p>
                 </div>
-                <div className="rounded-xl border border-[#E5E5E5] p-4">
-                    <p className="font-semibold text-[#111111]">Pemisahan Penjual Obat Terverifikasi</p>
-                    <p className="mt-1 leading-relaxed text-[#595959]">
-                        Semua obat hewan di katalog Animora berasal dari penjual obat yang telah lolos verifikasi Admin dan memiliki label dokter hewan.
-                    </p>
-                </div>
+
+                {notifications.length > 0 ? (
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                            <p className="font-semibold text-[#111111]">
+                                Notifikasi Akun ({unreadCount} belum dibaca)
+                            </p>
+                            {unreadCount > 0 && onMarkAllRead && (
+                                <button
+                                    type="button"
+                                    onClick={onMarkAllRead}
+                                    className="text-[11.5px] font-semibold text-[#111111] underline hover:opacity-75"
+                                >
+                                    Tandai Semua Dibaca
+                                </button>
+                            )}
+                        </div>
+                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                            {notifications.map((notif) => {
+                                const title = notif.data?.title || notif.title || 'Pembaruan Animora';
+                                const message = notif.data?.message || notif.message || '';
+                                const isUnread = !notif.readAt;
+                                return (
+                                    <button
+                                        key={notif.id}
+                                        type="button"
+                                        onClick={() => isUnread && onMarkItemRead?.(notif.id)}
+                                        className={`block w-full rounded-xl border p-3.5 text-left transition-colors ${
+                                            isUnread
+                                                ? 'border-[#111111] bg-[#FAFAFA]'
+                                                : 'border-[#E5E5E5] bg-white'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="font-semibold text-[#111111]">{title}</p>
+                                            {isUnread && (
+                                                <span className="h-2 w-2 shrink-0 rounded-full bg-[#111111]" />
+                                            )}
+                                        </div>
+                                        {message && (
+                                            <p className="mt-1 leading-relaxed text-[#595959]">{message}</p>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                ) : (
+                    <div className="rounded-xl border border-[#E5E5E5] p-4">
+                        <p className="font-semibold text-[#111111]">Pemisahan Penjual Obat Terverifikasi</p>
+                        <p className="mt-1 leading-relaxed text-[#595959]">
+                            Semua obat hewan di katalog Animora berasal dari penjual obat yang telah lolos verifikasi Admin dan memiliki label dokter hewan.
+                        </p>
+                    </div>
+                )}
             </div>
         </DialogShell>
     );

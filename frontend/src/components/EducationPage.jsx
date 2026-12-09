@@ -34,20 +34,20 @@ export default function EducationPage({ articles, onAddArticle, onOpenArticleDet
 
     const gridArticles = showAllGrid ? filteredLatest : filteredLatest.slice(0, 6);
 
-    const handleCreateTopic = (e) => {
+    const handleCreateTopic = async (e) => {
         e.preventDefault();
         if (!topicTitle.trim() || !topicBody.trim()) {
             setTopicError('Judul topik dan isi pertanyaan/edukasi wajib diisi.');
             return;
         }
 
-        const created = {
+        const draft = {
             id: `art-${Date.now()}`,
             slug: `diskusi-${Date.now()}`,
             title: topicTitle.trim(),
             category: topicCategory,
             petType: topicPetType,
-            date: '7 Desember 2026',
+            date: 'Baru saja',
             readTime: 'Topik Diskusi',
             visual: topicCategory === 'Nutrisi' ? 'edu-nutrition' : 'edu-grooming',
             featured: false,
@@ -58,12 +58,13 @@ export default function EducationPage({ articles, onAddArticle, onOpenArticleDet
             comments: [],
         };
 
-        onAddArticle(created);
+        const persisted = onAddArticle ? await onAddArticle(draft) : draft;
+        const targetArticle = persisted || draft;
         setTopicTitle('');
         setTopicBody('');
         setTopicError('');
         setCreateModalOpen(false);
-        onOpenArticleDetail(created);
+        onOpenArticleDetail(targetArticle);
     };
 
     return (
