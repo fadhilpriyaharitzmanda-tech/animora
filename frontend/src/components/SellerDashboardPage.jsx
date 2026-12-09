@@ -1319,72 +1319,105 @@ export default function SellerDashboardPage({
                     )}
 
                     {activeSection === 'products' && (
-                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0F0F0] pb-4">
-                                <div>
-                                    <h1 className="text-[20px] font-bold text-[#111111]">Produk Toko (Non-Obat)</h1>
-                                    <p className="mt-0.5 text-[13px] text-[#595959]">
-                                        Role Penjual hanya dapat mengelola Makanan, Perlengkapan, dan Aksesoris hewan.
-                                    </p>
+                        <>
+                            <section className="rounded-2xl border border-[#EAEAEA] bg-white p-4 pb-20 sm:p-6">
+                                <div className="flex items-start justify-between gap-3 border-b border-[#F0F0F0] pb-4 sm:items-center">
+                                    <div>
+                                        <h1 className="text-[18px] font-bold text-[#111111] sm:text-[20px]">
+                                            Produk Toko (Non-Obat)
+                                        </h1>
+                                        <p className="mt-0.5 text-[12.5px] text-[#595959] sm:text-[13px]">
+                                            Role Penjual hanya dapat mengelola Makanan, Perlengkapan, dan Aksesoris hewan.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setAddProductOpen(true)}
+                                        className="hidden min-h-[40px] shrink-0 items-center gap-2 rounded-xl bg-[#18181B] px-4 text-[12.5px] font-semibold text-white hover:bg-[#2B2B2B] md:inline-flex"
+                                    >
+                                        <PlusIcon className="h-4 w-4" />
+                                        <span>Tambah Produk</span>
+                                    </button>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setAddProductOpen(true)}
-                                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#18181B] px-4 text-[12.5px] font-semibold text-white hover:bg-[#2B2B2B]"
-                                >
-                                    <PlusIcon className="h-4 w-4" />
-                                    <span>Tambah Produk</span>
-                                </button>
-                            </div>
 
-                            {filteredProducts.length === 0 ? (
-                                <div className="py-12 text-center">
-                                    <p className="text-[14px] font-semibold text-[#111111]">Produk tidak ditemukan</p>
-                                    <p className="mt-1 text-[12px] text-[#595959]">
-                                        Ubah kata kunci pencarian atau tambahkan produk baru.
-                                    </p>
-                                </div>
-                            ) : (
-                                <div className="mt-4 divide-y divide-[#F0F0F0]">
-                                    {filteredProducts.map((prod) => (
-                                        <div key={prod.id} className="flex flex-wrap items-center justify-between gap-4 py-3.5">
-                                            <div className="flex min-w-0 items-center gap-3.5">
-                                                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF]">
-                                                    <ProductVisual type={prod.visual} className="h-full w-full" />
+                                {filteredProducts.length === 0 ? (
+                                    <div className="py-12 text-center">
+                                        <p className="text-[14px] font-semibold text-[#111111]">Produk tidak ditemukan</p>
+                                        <p className="mt-1 text-[12px] text-[#595959]">
+                                            Ubah kata kunci pencarian atau tambahkan produk baru.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="mt-3 divide-y divide-[#F0F0F0] sm:mt-4">
+                                        {filteredProducts.map((prod) => (
+                                            <div key={prod.id} className="flex items-center justify-between gap-3 py-3 sm:gap-4 sm:py-3.5">
+                                                <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
+                                                    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF] sm:h-14 sm:w-14">
+                                                        <ProductVisual type={prod.visual} className="h-full w-full" />
+                                                    </div>
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="truncate text-[13.5px] font-semibold text-[#111111] sm:text-[14px]">
+                                                            {prod.name}
+                                                        </p>
+                                                        <p className="truncate text-[11.5px] text-[#595959] sm:text-[12px]">
+                                                            {prod.category} · {prod.petType}
+                                                        </p>
+                                                    </div>
                                                 </div>
-                                                <div className="min-w-0">
-                                                    <p className="truncate text-[14px] font-semibold text-[#111111]">
-                                                        {prod.name}
+                                                <div className="shrink-0 text-right">
+                                                    <p className="text-[13px] font-semibold text-[#111111] sm:text-[13.5px]">
+                                                        {formatRupiah(prod.price)}
                                                     </p>
-                                                    <p className="text-[12px] text-[#595959]">
-                                                        {prod.category} · {prod.petType}
-                                                    </p>
+                                                    <span className="mt-0.5 inline-block rounded-md bg-[#F5F5F5] px-2 py-0.5 text-[11px] font-medium text-[#595959] sm:bg-transparent sm:p-0 sm:text-[12px] sm:font-normal">
+                                                        Stok: {prod.stock} unit
+                                                    </span>
                                                 </div>
                                             </div>
-                                            <div className="text-right text-[13px]">
-                                                <p className="font-semibold text-[#111111]">
-                                                    {formatRupiah(prod.price)}
-                                                </p>
-                                                <p className="text-[12px] text-[#595959]">Stok: {prod.stock} unit</p>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </section>
+                                        ))}
+                                    </div>
+                                )}
+                            </section>
+
+                            <button
+                                type="button"
+                                onClick={() => setAddProductOpen(true)}
+                                aria-label="Tambah produk baru"
+                                className="fixed right-5 bottom-5 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#18181B] text-white shadow-[0_8px_24px_rgba(17,17,17,0.22)] transition-transform hover:bg-[#2B2B2B] active:scale-95 md:hidden"
+                            >
+                                <PlusIcon className="h-5 w-5" />
+                            </button>
+                        </>
                     )}
 
                     {activeSection === 'orders' && (
-                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0F0F0] pb-4">
+                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-4 sm:p-6">
+                            <div className="flex flex-col gap-3 border-b border-[#F0F0F0] pb-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                                 <div>
-                                    <h1 className="text-[20px] font-bold text-[#111111]">Manajemen Pesanan</h1>
-                                    <p className="mt-0.5 text-[13px] text-[#595959]">
+                                    <h1 className="text-[18px] font-bold text-[#111111] sm:text-[20px]">Manajemen Pesanan</h1>
+                                    <p className="mt-0.5 text-[12.5px] text-[#595959] sm:text-[13px]">
                                         Perbarui status pesanan dari Baru ke Dikemas, Dikirim, hingga Selesai.
                                     </p>
                                 </div>
 
-                                <div className="flex flex-wrap gap-1.5">
+                                <div className="sm:hidden">
+                                    <label htmlFor="mobile-order-status" className="sr-only">
+                                        Filter status pesanan
+                                    </label>
+                                    <select
+                                        id="mobile-order-status"
+                                        value={orderStatusFilter}
+                                        onChange={(e) => setOrderStatusFilter(e.target.value)}
+                                        className="min-h-[42px] w-full rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] px-3.5 text-[13px] font-medium text-[#111111] outline-none focus:border-[#111111]"
+                                    >
+                                        {['Semua', 'Baru', 'Dikemas', 'Dikirim', 'Selesai'].map((st) => (
+                                            <option key={st} value={st}>
+                                                Status: {st}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div className="hidden sm:flex sm:flex-wrap sm:gap-1.5">
                                     {['Semua', 'Baru', 'Dikemas', 'Dikirim', 'Selesai'].map((st) => (
                                         <button
                                             key={st}
@@ -1411,29 +1444,34 @@ export default function SellerDashboardPage({
                                     {filteredOrders.map((order) => (
                                         <div
                                             key={order.id}
-                                            className="flex flex-col justify-between gap-4 rounded-2xl border border-[#EAEAEA] p-4 sm:flex-row sm:items-center"
+                                            className="flex flex-col justify-between gap-3.5 rounded-2xl border border-[#EAEAEA] p-4 sm:flex-row sm:items-center sm:gap-4"
                                         >
-                                            <div>
-                                                <div className="flex items-center gap-2 text-[12px] text-[#595959]">
-                                                    <span className="font-semibold text-[#111111]">{order.id}</span>
-                                                    <span>·</span>
-                                                    <span>{order.date}</span>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center justify-between gap-2 text-[12px] text-[#595959] sm:justify-start">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="font-semibold text-[#111111]">{order.id}</span>
+                                                        <span>·</span>
+                                                        <span>{order.date}</span>
+                                                    </div>
+                                                    <span className="rounded-full bg-[#F5F5F5] px-2.5 py-0.5 text-[11px] font-medium text-[#111111] sm:hidden">
+                                                        {order.status}
+                                                    </span>
                                                 </div>
-                                                <p className="mt-1 text-[14px] font-semibold text-[#111111]">
+                                                <p className="mt-1.5 text-[14px] font-semibold text-[#111111]">
                                                     {order.productName} ({order.qty}x)
                                                 </p>
-                                                <p className="text-[12px] text-[#595959]">
+                                                <p className="mt-0.5 text-[12px] text-[#595959]">
                                                     Pembeli: {order.buyerName} ({order.petType})
                                                     {order.tracking ? ` · Resi: ${order.tracking}` : ''}
                                                 </p>
                                             </div>
 
-                                            <div className="flex items-center gap-3">
+                                            <div className="flex items-center justify-between gap-3 border-t border-[#F2F2F2] pt-3 sm:justify-end sm:border-t-0 sm:pt-0">
                                                 <div className="text-left sm:text-right">
-                                                    <p className="text-[14px] font-semibold text-[#111111]">
+                                                    <p className="text-[14.5px] font-bold text-[#111111] sm:text-[14px] sm:font-semibold">
                                                         {formatRupiah(order.total)}
                                                     </p>
-                                                    <p className="text-[12px] font-medium text-[#595959]">
+                                                    <p className="hidden text-[12px] font-medium text-[#595959] sm:block">
                                                         Status: {order.status}
                                                     </p>
                                                 </div>
@@ -1459,10 +1497,12 @@ export default function SellerDashboardPage({
                     )}
 
                     {activeSection === 'timeline' && (
-                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
+                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-4 sm:p-6">
                             <div className="border-b border-[#F0F0F0] pb-4">
-                                <h1 className="text-[20px] font-bold text-[#111111]">Jadwal Pengiriman &amp; Restock</h1>
-                                <p className="mt-0.5 text-[13px] text-[#595959]">
+                                <h1 className="text-[18px] font-bold text-[#111111] sm:text-[20px]">
+                                    Jadwal Pengiriman &amp; Restock
+                                </h1>
+                                <p className="mt-0.5 text-[12.5px] text-[#595959] sm:text-[13px]">
                                     Klik tombol progres pada tiap jadwal untuk memperbarui persentase pengerjaan batch.
                                 </p>
                             </div>
@@ -1470,9 +1510,9 @@ export default function SellerDashboardPage({
                                 {timelines.map((row) => (
                                     <div
                                         key={row.id}
-                                        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#EAEAEA] p-4"
+                                        className="flex flex-col justify-between gap-3.5 rounded-2xl border border-[#EAEAEA] p-4 sm:flex-row sm:items-center sm:gap-4"
                                     >
-                                        <div>
+                                        <div className="min-w-0 flex-1">
                                             <p className="text-[14px] font-semibold text-[#111111]">
                                                 {row.category} · {row.taskLabel}
                                             </p>
@@ -1480,8 +1520,8 @@ export default function SellerDashboardPage({
                                                 {row.dateRange} · {row.meta}
                                             </p>
                                         </div>
-                                        <div className="flex items-center gap-4">
-                                            <div className="w-32">
+                                        <div className="flex w-full items-center justify-between gap-3 border-t border-[#F2F2F2] pt-3 sm:w-auto sm:justify-end sm:gap-4 sm:border-t-0 sm:pt-0">
+                                            <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
                                                 <div className="flex justify-between text-[11px] font-semibold text-[#111111]">
                                                     <span>Progres</span>
                                                     <span>{row.progress}%</span>
@@ -1496,7 +1536,7 @@ export default function SellerDashboardPage({
                                             <button
                                                 type="button"
                                                 onClick={() => handleBoostTimeline(row.id)}
-                                                className="min-h-[36px] rounded-xl border border-[#E5E5E5] px-3.5 text-[12px] font-medium text-[#111111] hover:border-[#111111]"
+                                                className="min-h-[38px] shrink-0 rounded-xl border border-[#E5E5E5] px-3.5 text-[12px] font-medium text-[#111111] hover:border-[#111111]"
                                             >
                                                 +10% Progres
                                             </button>
@@ -1508,32 +1548,34 @@ export default function SellerDashboardPage({
                     )}
 
                     {activeSection === 'customers' && (
-                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
+                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-4 sm:p-6">
                             <div className="border-b border-[#F0F0F0] pb-4">
-                                <h1 className="text-[20px] font-bold text-[#111111]">Pelanggan Toko</h1>
-                                <p className="mt-0.5 text-[13px] text-[#595959]">
+                                <h1 className="text-[18px] font-bold text-[#111111] sm:text-[20px]">Pelanggan Toko</h1>
+                                <p className="mt-0.5 text-[12.5px] text-[#595959] sm:text-[13px]">
                                     Daftar pemilik hewan yang telah bertransaksi di toko {storeProfile.name}.
                                 </p>
                             </div>
-                            <div className="mt-4 divide-y divide-[#F0F0F0]">
+                            <div className="mt-3 divide-y divide-[#F0F0F0] sm:mt-4">
                                 {customersSummary.map((cust) => (
-                                    <div key={cust.name} className="flex items-center justify-between gap-4 py-3.5">
-                                        <div className="flex items-center gap-3">
-                                            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#18181B] text-[12px] font-semibold text-white">
+                                    <div key={cust.name} className="flex items-center justify-between gap-3 py-3 sm:gap-4 sm:py-3.5">
+                                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#18181B] text-[11.5px] font-semibold text-white sm:h-10 sm:w-10 sm:text-[12px]">
                                                 {cust.initials}
                                             </span>
-                                            <div>
-                                                <p className="text-[14px] font-semibold text-[#111111]">{cust.name}</p>
-                                                <p className="text-[12px] text-[#595959]">
-                                                    Pemilik {cust.petType} · Terakhir pesan {cust.lastOrder}
+                                            <div className="min-w-0 flex-1">
+                                                <p className="truncate text-[13.5px] font-semibold text-[#111111] sm:text-[14px]">
+                                                    {cust.name}
+                                                </p>
+                                                <p className="truncate text-[11.5px] text-[#595959] sm:text-[12px]">
+                                                    {cust.petType} · Pesan {cust.lastOrder}
                                                 </p>
                                             </div>
                                         </div>
-                                        <div className="text-right text-[13px]">
-                                            <p className="font-semibold text-[#111111]">
+                                        <div className="shrink-0 text-right">
+                                            <p className="text-[13px] font-semibold text-[#111111] sm:text-[13.5px]">
                                                 {formatRupiah(cust.totalSpent)}
                                             </p>
-                                            <p className="text-[12px] text-[#595959]">{cust.orderCount} pesanan</p>
+                                            <p className="text-[11.5px] text-[#595959] sm:text-[12px]">{cust.orderCount} pesanan</p>
                                         </div>
                                     </div>
                                 ))}

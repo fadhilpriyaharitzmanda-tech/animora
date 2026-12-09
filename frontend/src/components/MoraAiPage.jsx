@@ -534,39 +534,31 @@ export default function MoraAiPage({
 
                                         <div>
                                             <h3 className="text-[13px] font-semibold text-[#111111]">
-                                                Contoh Produk Rekomendasi Animora
+                                                Produk Rekomendasi Animora
                                             </h3>
-                                            <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                            <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
                                                 {recommendedProducts.map((prod) => (
-                                                    <div
+                                                    <button
                                                         key={prod.id}
-                                                        className="flex items-center justify-between gap-3 rounded-xl border border-[#E5E5E5] p-3"
+                                                        type="button"
+                                                        onClick={() => onOpenProduct(prod)}
+                                                        className="group flex flex-col overflow-hidden rounded-xl border border-[#E5E5E5] bg-white p-2 text-left transition-colors hover:border-[#111111] sm:p-2.5"
                                                     >
-                                                        <div className="flex min-w-0 items-center gap-3">
-                                                            <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#EAECEF]">
-                                                                <ProductVisual type={prod.visual} className="h-full w-full" />
-                                                            </div>
-                                                            <div className="min-w-0">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => onOpenProduct(prod)}
-                                                                    className="block truncate text-left text-[13px] font-semibold text-[#111111] hover:underline"
-                                                                >
-                                                                    {prod.name}
-                                                                </button>
-                                                                <p className="text-[12px] text-[#595959]">
-                                                                    {formatRupiah(prod.price)}
-                                                                </p>
-                                                            </div>
+                                                        <div className="aspect-square w-full overflow-hidden rounded-lg bg-[#EAECEF]">
+                                                            <ProductVisual
+                                                                type={prod.visual}
+                                                                className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
+                                                            />
                                                         </div>
-                                                        <button
-                                                            type="button"
-                                                            onClick={(e) => onAddToCart(prod, e)}
-                                                            className="shrink-0 rounded-full bg-[#111111] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#2B2B2B]"
-                                                        >
-                                                            Tambah
-                                                        </button>
-                                                    </div>
+                                                        <div className="mt-2.5 px-0.5">
+                                                            <p className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-[#111111] group-hover:underline sm:text-[13px]">
+                                                                {prod.name}
+                                                            </p>
+                                                            <p className="mt-1 text-[12.5px] font-bold text-[#111111] sm:text-[13px]">
+                                                                {formatRupiah(prod.price)}
+                                                            </p>
+                                                        </div>
+                                                    </button>
                                                 ))}
                                             </div>
                                         </div>

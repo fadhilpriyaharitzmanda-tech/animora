@@ -8,7 +8,8 @@ import {
     MedicalCrossIcon,
     PlusIcon,
 } from './Icons';
-import { HeroSceneVisual, ProductVisual } from './ProductVisuals';
+import { ExpertPortraitVisual } from './ExpertVisuals';
+import { ProductVisual } from './ProductVisuals';
 
 export default function HomePage({
     products,
@@ -105,7 +106,11 @@ export default function HomePage({
 
                 <div className="order-1 -mx-4 sm:mx-0 lg:order-2 lg:col-span-7">
                     <div className="aspect-[16/10] w-full overflow-hidden rounded-none bg-[#EAECEF] sm:aspect-[4/3] sm:rounded-2xl lg:aspect-auto lg:h-[min(calc(100dvh-165px),680px)] lg:min-h-[500px]">
-                        <HeroSceneVisual className="h-full w-full object-cover" />
+                        <img
+                            src="/images/hero-cat.jpg"
+                            alt="Kucing sehat yang mengintip ceria di beranda Animora"
+                            className="h-full w-full object-cover object-[50%_68%]"
+                        />
                     </div>
                 </div>
             </section>
@@ -369,12 +374,11 @@ export default function HomePage({
                                     key={expert.id}
                                     className="grid grid-cols-1 items-center gap-3 rounded-2xl border border-[#E5E5E5] bg-white p-3 sm:p-5 md:grid-cols-[210px_1fr_210px_220px] md:gap-6 md:p-6"
                                 >
-                                    <div className="flex aspect-square w-full items-center justify-center rounded-xl bg-[#EAECEF] text-[20px] font-semibold text-[#111111] sm:text-[24px] md:aspect-[4/3]">
-                                        {expert.name
-                                            .split(' ')
-                                            .slice(0, 2)
-                                            .map((w) => w[0])
-                                            .join('')}
+                                    <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#EAECEF] md:aspect-[4/3]">
+                                        <ExpertPortraitVisual
+                                            variant={expert.visual}
+                                            className="h-full w-full object-cover object-top"
+                                        />
                                     </div>
                                     <div className="min-w-0">
                                         <p className="truncate text-[10.5px] font-medium uppercase tracking-wider text-[#595959] sm:text-[12px]">

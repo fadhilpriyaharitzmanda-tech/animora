@@ -193,19 +193,19 @@ export default function CatalogPage({
 
     return (
         <main className="mx-auto w-full max-w-[1280px] px-4 pb-24 sm:px-8 lg:px-12 md:pb-20">
-            {/* Full-bleed Collection Banner on mobile */}
-            <section className="-mx-4 grid min-h-[176px] grid-cols-1 items-center overflow-hidden rounded-none bg-[#EAECEF] sm:mx-0 sm:rounded-2xl md:grid-cols-[1.15fr_1fr]">
-                <div className="h-44 w-full overflow-hidden md:h-52">
-                    <CollectionBannerVisual className="h-full w-full object-cover" />
-                </div>
-                <div className="p-5 sm:p-7 md:p-9">
+            {/* Full-bleed Collection Banner on mobile; text left + 1 seamless composite image on right */}
+            <section className="relative -mx-4 flex min-h-[176px] items-center overflow-hidden rounded-none bg-[#EAECEF] sm:mx-0 sm:rounded-2xl md:min-h-[220px]">
+                <div className="relative z-10 w-full p-5 sm:max-w-[54%] sm:p-8 md:max-w-[48%] md:p-10">
                     <p className="text-[12px] font-medium text-[#595959]">- Animora Collection</p>
-                    <h1 className="mt-1 text-[21px] font-semibold leading-tight tracking-tight text-[#111111] sm:mt-1.5 sm:text-[24px] md:text-[28px]">
+                    <h1 className="mt-1 text-[20px] font-semibold leading-tight tracking-tight text-[#111111] sm:mt-1.5 sm:text-[24px] md:text-[28px]">
                         Perlengkapan, Pakan, dan Obat Berlabel Dokter
                     </h1>
-                    <p className="mt-2 max-w-md text-[13px] leading-relaxed text-[#595959] sm:text-[14px] md:text-[15px]">
+                    <p className="mt-2 max-w-md text-[12.5px] leading-relaxed text-[#595959] sm:text-[14px] md:text-[15px]">
                         Pilih kebutuhan harian hewan peliharaan dalam satu katalog yang ringkas dan mudah disaring.
                     </p>
+                </div>
+                <div className="pointer-events-none absolute inset-y-0 right-0 w-full sm:w-[54%] md:w-[56%]">
+                    <CollectionBannerVisual />
                 </div>
             </section>
 
