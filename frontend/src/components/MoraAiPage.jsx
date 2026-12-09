@@ -75,6 +75,7 @@ export default function MoraAiPage({
     onOpenProduct,
     onAddToCart,
     onConsultExpert,
+    onScanRecorded,
 }) {
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const [petType, setPetType] = useState(initialPreset?.petType || 'Kucing');
@@ -199,7 +200,7 @@ export default function MoraAiPage({
         if (!file) return;
         if (!file.type.startsWith('image/')) return;
         const url = URL.createObjectURL(file);
-        setAttachedImage({ url, name: file.name });
+        setAttachedImage({ url, name: file.name, file });
         setCameraOpen(false);
     };
 
@@ -211,7 +212,7 @@ export default function MoraAiPage({
         return fallbackId || 'scan-skin';
     };
 
-    const runAnalysis = async ({ presetId, pet, text, imageUrl }) => {
+    const runAnalysis = async ({ presetId, pet, text, imageUrl, imageFile = null }) => {
         const chosenPresetId = inferPresetFromText(text, presetId);
         const userEntry = {
             id: `msg-u-${Date.now()}`,
@@ -230,6 +231,7 @@ export default function MoraAiPage({
             petType: pet,
             notes: userEntry.text,
             presetId: chosenPresetId,
+            imageFile,
         });
 
         const presetObj = AI_SCAN_PRESETS.find((p) => p.id === chosenPresetId) || AI_SCAN_PRESETS[0];
@@ -249,6 +251,17 @@ export default function MoraAiPage({
             if (exists) return prev;
             return [{ id: `h-${Date.now()}`, label: presetObj.label, presetId: chosenPresetId, time: 'Baru saja' }, ...prev];
         });
+
+        if (onScanRecorded) {
+            onScanRecorded({
+                id: aiEntry.id,
+                createdAt: 'Baru saja',
+                title: presetObj.label,
+                petType: pet,
+                notes: userEntry.text,
+                ...response.data,
+            });
+        }
     };
 
     const handleSubmit = (e) => {
@@ -259,6 +272,7 @@ export default function MoraAiPage({
             pet: petType,
             text: promptText.trim(),
             imageUrl: attachedImage?.url || '',
+            imageFile: attachedImage?.file || null,
         });
     };
 

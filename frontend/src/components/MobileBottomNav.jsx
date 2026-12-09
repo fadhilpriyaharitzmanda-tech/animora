@@ -16,7 +16,7 @@ export default function MobileBottomNav({
     onOpenLogin,
     onOpenAccountSheet,
 }) {
-    const isProfile = activePage === 'login' || activePage === 'register';
+    const isProfile = activePage === 'login' || activePage === 'register' || activePage === 'orders';
 
     const tabs = [
         {

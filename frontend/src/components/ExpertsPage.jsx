@@ -64,29 +64,6 @@ export default function ExpertsPage({ experts, onOpenExpertDetail, onOpenExpertA
 
     const showcaseFour = experts.slice(0, 4);
 
-    const handleSubmitReview = (e) => {
-        e.preventDefault();
-        if (!profileExpert) return;
-        const text = newReviewText.trim();
-        if (!text) {
-            setReviewNotice('Mohon tulis ulasan singkat terlebih dahulu.');
-            return;
-        }
-        const entry = {
-            id: `rev-local-${Date.now()}`,
-            author: currentUser?.name || 'Pemilik Hewan',
-            pet: profileExpert.petFocus,
-            rating: Number(newReviewRating),
-            comment: text,
-        };
-        setExtraReviewsByExpert((prev) => ({
-            ...prev,
-            [profileExpert.id]: [entry, ...(prev[profileExpert.id] || [])],
-        }));
-        setNewReviewText('');
-        setReviewNotice('Ulasan Anda berhasil ditambahkan ke profil pakar.');
-    };
-
     const scrollToDirectory = () => {
         document.getElementById('daftar-pakar')?.scrollIntoView({ behavior: 'smooth' });
     };

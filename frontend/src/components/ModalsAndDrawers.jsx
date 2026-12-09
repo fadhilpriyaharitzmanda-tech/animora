@@ -209,6 +209,16 @@ export function NavDrawer({
                             type="button"
                             onClick={() => {
                                 onClose();
+                                onNavigatePath('/orders');
+                            }}
+                            className={navItemClass(activePage === 'orders')}
+                        >
+                            <span>Pesanan &amp; Riwayat AI</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                onClose();
                                 onOpenRoles();
                             }}
                             className={navItemClass(false)}
@@ -244,7 +254,27 @@ export function NavDrawer({
                                 }}
                                 className={navItemClass(activePage === 'seller-dashboard')}
                             >
-                                <span>Dashboard Penjual (/seller/dashboard)</span>
+                                <span>Dashboard Toko &amp; Apotek</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    onClose();
+                                    onNavigatePath('/expert/dashboard');
+                                }}
+                                className={navItemClass(activePage === 'expert-dashboard')}
+                            >
+                                <span>Dashboard Ahli Pakar</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    onClose();
+                                    onNavigatePath('/admin');
+                                }}
+                                className={navItemClass(activePage === 'admin-dashboard')}
+                            >
+                                <span>Panel Admin Verifikasi</span>
                             </button>
                             <button
                                 type="button"
@@ -886,6 +916,22 @@ export function CartDrawer({ open, onClose, cartItems, onUpdateQty, onRemoveItem
     const [checkoutNotice, setCheckoutNotice] = useState('');
     const total = cartItems.reduce((sum, item) => sum + item.product.price * item.qty, 0);
 
+    const storeGroups = cartItems.reduce((groups, entry) => {
+        const key = entry.product.sellerName || 'Toko Resmi Animora';
+        if (!groups[key]) {
+            groups[key] = {
+                sellerName: key,
+                isMedicineStore: Boolean(entry.product.isMedicine || entry.product.sellerType?.includes('Obat')),
+                items: [],
+                subtotal: 0,
+            };
+        }
+        groups[key].items.push(entry);
+        groups[key].subtotal += entry.product.price * entry.qty;
+        return groups;
+    }, {});
+    const groupList = Object.values(storeGroups);
+
     useEffect(() => {
         if (cartItems.length > 0) {
             setCheckoutNotice('');
@@ -908,55 +954,79 @@ export function CartDrawer({ open, onClose, cartItems, onUpdateQty, onRemoveItem
                 </div>
             ) : (
                 <div className="flex h-full flex-col justify-between gap-6">
-                    <div className="space-y-3">
-                        {cartItems.map(({ product, qty }) => (
-                            <div key={product.id} className="flex gap-3 rounded-2xl border border-[#E5E5E5] p-3">
-                                <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF]">
-                                    <ProductVisual type={product.visual} className="h-full w-full" />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                    <p className="truncate text-[13px] font-semibold text-[#111111]">{product.name}</p>
-                                    <p className="text-[11px] text-[#595959]">
-                                        {product.sellerName} · {product.isMedicine ? 'Penjual Obat Terverifikasi' : 'Penjual Resmi'}
-                                    </p>
-                                    <div className="mt-2 flex items-center justify-between">
-                                        <span className="text-[12px] font-semibold text-[#111111]">
-                                            {formatRupiah(product.price * qty)}
-                                        </span>
-                                        <div className="flex items-center gap-1.5">
-                                            <button
-                                                type="button"
-                                                onClick={() => onUpdateQty(product.id, qty - 1)}
-                                                aria-label={`Kurangi jumlah ${product.name}`}
-                                                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#E5E5E5] text-[13px] text-[#111111] hover:border-[#111111]"
-                                            >
-                                                -
-                                            </button>
-                                            <span className="w-5 text-center text-[12px] font-medium">{qty}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => onUpdateQty(product.id, qty + 1)}
-                                                aria-label={`Tambah jumlah ${product.name}`}
-                                                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#E5E5E5] text-[13px] text-[#111111] hover:border-[#111111]"
-                                            >
-                                                +
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => onRemoveItem(product.id)}
-                                                className="ml-1 text-[11px] text-[#595959] hover:text-[#111111]"
-                                            >
-                                                Hapus
-                                            </button>
-                                        </div>
+                    <div className="space-y-4">
+                        {groupList.map((group) => (
+                            <section key={group.sellerName} className="space-y-2.5 rounded-2xl border border-[#E5E5E5] bg-[#FAFAFA] p-3">
+                                <div className="flex items-center justify-between gap-2 border-b border-[#EAEAEA] pb-2">
+                                    <div className="min-w-0">
+                                        <p className="truncate text-[12.5px] font-semibold text-[#111111]">
+                                            {group.sellerName}
+                                        </p>
+                                        <p className="text-[11px] text-[#595959]">
+                                            {group.isMedicineStore ? 'Penjual Obat Terverifikasi' : 'Penjual Resmi'}
+                                        </p>
                                     </div>
+                                    <span className="shrink-0 text-[11.5px] font-semibold text-[#111111]">
+                                        {formatRupiah(group.subtotal)}
+                                    </span>
                                 </div>
-                            </div>
+
+                                <div className="space-y-2.5">
+                                    {group.items.map(({ product, qty }) => (
+                                        <div key={product.id} className="flex gap-3 rounded-xl border border-[#E5E5E5] bg-white p-2.5">
+                                            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#EAECEF]">
+                                                <ProductVisual type={product.visual} className="h-full w-full" />
+                                            </div>
+                                            <div className="min-w-0 flex-1">
+                                                <p className="truncate text-[12.5px] font-semibold text-[#111111]">{product.name}</p>
+                                                <p className="text-[11px] text-[#595959]">
+                                                    {product.category} · {product.petType}
+                                                </p>
+                                                <div className="mt-2 flex items-center justify-between">
+                                                    <span className="text-[12px] font-semibold text-[#111111]">
+                                                        {formatRupiah(product.price * qty)}
+                                                    </span>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onUpdateQty(product.id, qty - 1)}
+                                                            aria-label={`Kurangi jumlah ${product.name}`}
+                                                            className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#E5E5E5] text-[12px] text-[#111111] hover:border-[#111111]"
+                                                        >
+                                                            -
+                                                        </button>
+                                                        <span className="w-4 text-center text-[11.5px] font-medium">{qty}</span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onUpdateQty(product.id, qty + 1)}
+                                                            aria-label={`Tambah jumlah ${product.name}`}
+                                                            className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#E5E5E5] text-[12px] text-[#111111] hover:border-[#111111]"
+                                                        >
+                                                            +
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onRemoveItem(product.id)}
+                                                            className="ml-1 text-[11px] text-[#595959] hover:text-[#111111]"
+                                                        >
+                                                            Hapus
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
                         ))}
                     </div>
 
                     <div className="border-t border-[#E5E5E5] pt-4">
-                        <div className="flex items-center justify-between text-[14px]">
+                        <div className="flex items-center justify-between text-[12px] text-[#595959]">
+                            <span>Total toko pengiriman</span>
+                            <span className="font-medium text-[#111111]">{groupList.length} toko</span>
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between text-[14px]">
                             <span className="text-[#595959]">Total Estimasi</span>
                             <span className="font-semibold text-[#111111]">{formatRupiah(total)}</span>
                         </div>

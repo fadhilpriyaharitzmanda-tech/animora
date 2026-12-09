@@ -17,7 +17,9 @@ import {
     HomeIcon,
     ListChecksIcon,
     LockIcon,
+    MedicalCrossIcon,
     MenuIcon,
+    PaperclipIcon,
     PlusIcon,
     SearchIcon,
     SettingsIcon,
@@ -446,11 +448,19 @@ function StatusDonutChart({ segments, totalCount }) {
 
 export default function SellerDashboardPage({
     allProducts,
+    pendingMedicines = [],
     currentUser,
     onAddSellerProduct,
+    onSubmitMedicineForReview,
     onNavigatePath,
     onLogout,
 }) {
+    const isMedicineSeller = currentUser?.role === 'medicine_seller';
+    const pharmacyVerificationStatus = isMedicineSeller
+        ? currentUser?.verificationStatus || 'verified'
+        : 'verified';
+    const isPharmacyVerified = pharmacyVerificationStatus === 'verified';
+
     const [activeSection, setActiveSection] = useState('overview'); // 'overview' | 'products' | 'orders' | 'timeline' | 'customers' | 'reports' | 'settings'
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -465,11 +475,17 @@ export default function SellerDashboardPage({
     const searchInputRef = useRef(null);
 
     const [storeProfile, setStoreProfile] = useState({
-        name: currentUser?.name || 'Toko Sahabat Anabul',
-        email: currentUser?.email || 'toko@animora.id',
+        name:
+            currentUser?.storeName ||
+            (isMedicineSeller ? 'Apotek Satwa Sehat' : currentUser?.name || 'Toko Sahabat Anabul'),
+        email: currentUser?.email || (isMedicineSeller ? 'apotek@animora.id' : 'toko@animora.id'),
         city: 'Bandung',
         hours: 'Senin - Sabtu, 08.00 - 17.00 WIB',
-        description: 'Menyediakan pakan kucing, anjing, kandang lipat, pasir, dan perlengkapan harian non-obat terkurasi.',
+        licenseNumber: currentUser?.licenseNumber || 'SIPA-VET-3171-2025',
+        vetSupervisor: currentUser?.vetSupervisor || 'drh. Nadia Larasati (STRV-3174)',
+        description: isMedicineSeller
+            ? 'Apotek hewan terverifikasi yang menyalurkan obat hewan berlabel dokter serta perlengkapan pendukung.'
+            : 'Menyediakan pakan kucing, anjing, kandang lipat, pasir, dan perlengkapan harian non-obat terkurasi.',
     });
     const [activeSettingKey, setActiveSettingKey] = useState('profile');
     const [settingsNotice, setSettingsNotice] = useState('');
@@ -490,14 +506,22 @@ export default function SellerDashboardPage({
     const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
     const [helpTicketText, setHelpTicketText] = useState('');
 
-    // Add Non-Medicine Product modal state
+    // Add Product modal state (includes Doctor Label fields for verified medicine_seller)
     const [addProductOpen, setAddProductOpen] = useState(false);
     const [newProdName, setNewProdName] = useState('');
-    const [newProdCategory, setNewProdCategory] = useState('Makanan');
+    const [newProdCategory, setNewProdCategory] = useState(isMedicineSeller ? 'Obat Dokter' : 'Makanan');
     const [newProdPet, setNewProdPet] = useState('Kucing');
     const [newProdPrice, setNewProdPrice] = useState('');
     const [newProdStock, setNewProdStock] = useState('12');
     const [newProdDesc, setNewProdDesc] = useState('');
+    const [doctorLabelNumber, setDoctorLabelNumber] = useState('');
+    const [verifiedDoctorName, setVerifiedDoctorName] = useState(
+        currentUser?.vetSupervisor || 'drh. Nadia Larasati'
+    );
+    const [labelImageName, setLabelImageName] = useState('');
+    const [activeIngredients, setActiveIngredients] = useState('');
+    const [dosageInstruction, setDosageInstruction] = useState('');
+    const [medicineWarnings, setMedicineWarnings] = useState('');
     const [addProdError, setAddProdError] = useState('');
 
     useEffect(() => {
@@ -516,10 +540,26 @@ export default function SellerDashboardPage({
         return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    // Non-medicine constraint per sistem.md
+    // Role-based catalog filtering: Penjual umum dilarang keras melihat/mengelola obat; Penjual Obat mengelola obat + pendamping
     const sellerProducts = useMemo(() => {
+        if (isMedicineSeller) {
+            const approvedMeds = allProducts.filter((p) => p.isMedicine);
+            const queued = pendingMedicines.map((m) => ({
+                id: m.id,
+                name: m.productName,
+                category: 'Obat Dokter',
+                petType: m.petType,
+                price: m.price,
+                stock: m.stock,
+                visual: 'medicine-dropper',
+                isMedicine: true,
+                approvalStatus: m.status,
+                doctorLabel: { labelNumber: m.doctorLabelNumber },
+            }));
+            return [...queued, ...approvedMeds];
+        }
         return allProducts.filter((p) => !p.isMedicine);
-    }, [allProducts]);
+    }, [allProducts, isMedicineSeller, pendingMedicines]);
 
     const filteredProducts = useMemo(() => {
         if (!searchQuery.trim()) return sellerProducts;
@@ -616,8 +656,66 @@ export default function SellerDashboardPage({
 
     const handleCreateProduct = (e) => {
         e.preventDefault();
+        const isCreatingMedicine = newProdCategory === 'Obat Dokter';
+
+        if (isCreatingMedicine && !isMedicineSeller) {
+            setAddProdError('Diblokir sistem: Penjual umum tidak diperbolehkan menjual kategori Obat Dokter.');
+            return;
+        }
+        if (isCreatingMedicine && !isPharmacyVerified) {
+            setAddProdError('Akun Penjual Obat Anda belum berstatus Verified oleh Admin.');
+            return;
+        }
         if (!newProdName.trim() || !newProdPrice || Number(newProdPrice) <= 0) {
             setAddProdError('Mohon isi nama produk dan harga jual yang valid.');
+            return;
+        }
+        if (
+            isCreatingMedicine &&
+            (!doctorLabelNumber.trim() ||
+                !activeIngredients.trim() ||
+                !dosageInstruction.trim() ||
+                !medicineWarnings.trim() ||
+                !labelImageName)
+        ) {
+            setAddProdError(
+                'Produk Obat Dokter wajib melengkapi Nomor Label Dokter, foto kemasan label, kandungan aktif, dosis, dan peringatan.'
+            );
+            return;
+        }
+
+        if (isCreatingMedicine && onSubmitMedicineForReview) {
+            onSubmitMedicineForReview({
+                id: `ver-med-${Date.now()}`,
+                productName: newProdName.trim(),
+                storeName: storeProfile.name,
+                petType: newProdPet,
+                price: Number(newProdPrice),
+                stock: Number(newProdStock) || 10,
+                description:
+                    newProdDesc.trim() ||
+                    `${newProdName.trim()} berlabel dokter hewan untuk ${newProdPet.toLowerCase()}.`,
+                doctorLabelNumber: doctorLabelNumber.trim().toUpperCase(),
+                verifiedDoctorName: verifiedDoctorName.trim() || 'drh. Penanggung Jawab',
+                labelImageName,
+                activeIngredients: activeIngredients.trim(),
+                dosage: dosageInstruction.trim(),
+                warning: medicineWarnings.trim(),
+                submittedAt: 'Baru saja',
+                status: 'pending',
+                note: '',
+            });
+            setNewProdName('');
+            setNewProdPrice('');
+            setNewProdDesc('');
+            setDoctorLabelNumber('');
+            setLabelImageName('');
+            setActiveIngredients('');
+            setDosageInstruction('');
+            setMedicineWarnings('');
+            setAddProdError('');
+            setAddProductOpen(false);
+            setActiveSection('products');
             return;
         }
 
@@ -641,7 +739,7 @@ export default function SellerDashboardPage({
             category: newProdCategory,
             petType: newProdPet,
             sellerName: storeProfile.name,
-            sellerType: 'Penjual Perlengkapan',
+            sellerType: isMedicineSeller ? 'Penjual Obat Terverifikasi' : 'Penjual Perlengkapan',
             visual: visualByCategory,
             isNew: true,
             isMedicine: false,
@@ -719,7 +817,7 @@ export default function SellerDashboardPage({
                                 className="h-7 w-auto object-contain mix-blend-multiply"
                             />
                             <span className="rounded-md bg-[#EAECEF] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#595959]">
-                                Toko
+                                {isMedicineSeller ? 'Apotek' : 'Toko'}
                             </span>
                         </button>
                         <button
@@ -778,7 +876,9 @@ export default function SellerDashboardPage({
                                 <p className="truncate text-[12.5px] font-semibold text-[#111111]">
                                     {storeProfile.name}
                                 </p>
-                                <p className="truncate text-[11px] text-[#595959]">Penjual Perlengkapan</p>
+                                <p className="truncate text-[11px] text-[#595959]">
+                                    {isMedicineSeller ? 'Penjual Obat' : 'Penjual Perlengkapan'}
+                                </p>
                             </div>
                         </div>
                         <button
@@ -825,7 +925,7 @@ export default function SellerDashboardPage({
                                 onClick={() => setActiveSection('overview')}
                                 className="hover:text-[#111111]"
                             >
-                                Toko Penjual
+                                {isMedicineSeller ? 'Apotek Obat' : 'Toko Penjual'}
                             </button>
                             <span>/</span>
                             <span className="font-semibold text-[#111111]">{currentNavLabel}</span>
@@ -908,6 +1008,33 @@ export default function SellerDashboardPage({
 
                 {/* Main Content Area */}
                 <main className="mx-auto w-full max-w-[1260px] flex-1 space-y-5 px-5 py-6 lg:px-8">
+                    {isMedicineSeller && (
+                        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAEAEA] bg-white px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F5F5F5] text-[#111111]">
+                                    <MedicalCrossIcon className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <p className="text-[13px] font-semibold text-[#111111]">
+                                        Status Legalitas Penjual Obat:{' '}
+                                        {pharmacyVerificationStatus === 'verified'
+                                            ? 'Verified'
+                                            : pharmacyVerificationStatus === 'rejected'
+                                              ? 'Rejected'
+                                              : 'Pending Verifikasi Admin'}
+                                    </p>
+                                    <p className="text-[12px] text-[#595959]">
+                                        Izin: {storeProfile.licenseNumber} · Penanggung Jawab:{' '}
+                                        {storeProfile.vetSupervisor}
+                                    </p>
+                                </div>
+                            </div>
+                            <span className="rounded-full border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-1 text-[11.5px] font-semibold text-[#111111]">
+                                {isPharmacyVerified ? 'Aktif Jual Obat Dokter' : 'Publikasi Obat Terkunci'}
+                            </span>
+                        </section>
+                    )}
+
                     {activeSection === 'overview' && (
                         <>
                             {/* Top Greeting & Date / Create Product CTA */}
@@ -1324,10 +1451,12 @@ export default function SellerDashboardPage({
                                 <div className="flex items-start justify-between gap-3 border-b border-[#F0F0F0] pb-4 sm:items-center">
                                     <div>
                                         <h1 className="text-[18px] font-bold text-[#111111] sm:text-[20px]">
-                                            Produk Toko (Non-Obat)
+                                            {isMedicineSeller ? 'Katalog Obat Berlabel Dokter' : 'Produk Toko (Non-Obat)'}
                                         </h1>
                                         <p className="mt-0.5 text-[12.5px] text-[#595959] sm:text-[13px]">
-                                            Role Penjual hanya dapat mengelola Makanan, Perlengkapan, dan Aksesoris hewan.
+                                            {isMedicineSeller
+                                                ? 'Produk obat baru berlabel dokter akan masuk antrean validasi Admin sebelum tayang.'
+                                                : 'Role Penjual hanya dapat mengelola Makanan, Perlengkapan, dan Aksesoris hewan.'}
                                         </p>
                                     </div>
                                     <button
@@ -1361,6 +1490,9 @@ export default function SellerDashboardPage({
                                                         </p>
                                                         <p className="truncate text-[11.5px] text-[#595959] sm:text-[12px]">
                                                             {prod.category} · {prod.petType}
+                                                            {prod.doctorLabel?.labelNumber
+                                                                ? ` · Label ${prod.doctorLabel.labelNumber}`
+                                                                : ''}
                                                         </p>
                                                     </div>
                                                 </div>
@@ -1369,7 +1501,11 @@ export default function SellerDashboardPage({
                                                         {formatRupiah(prod.price)}
                                                     </p>
                                                     <span className="mt-0.5 inline-block rounded-md bg-[#F5F5F5] px-2 py-0.5 text-[11px] font-medium text-[#595959] sm:bg-transparent sm:p-0 sm:text-[12px] sm:font-normal">
-                                                        Stok: {prod.stock} unit
+                                                        {prod.approvalStatus === 'pending'
+                                                            ? 'Pending Validasi Admin'
+                                                            : prod.approvalStatus === 'rejected'
+                                                              ? 'Perlu Revisi Label'
+                                                              : `Stok: ${prod.stock} unit`}
                                                     </span>
                                                 </div>
                                             </div>
@@ -2365,16 +2501,18 @@ export default function SellerDashboardPage({
                 </main>
             </div>
 
-            {/* Add Non-Medicine Product Modal */}
+            {/* Add Product Modal (Adapts cleanly for Seller vs Verified Medicine Seller) */}
             {addProductOpen && (
                 <div
                     role="dialog"
                     aria-label="Tambah Produk Toko Baru"
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+                    className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/45 p-4"
                 >
-                    <div className="w-full max-w-lg rounded-2xl border border-[#E5E5E5] bg-white p-6">
+                    <div className="my-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E5E5E5] bg-white p-6">
                         <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
-                            <h2 className="text-[16px] font-semibold text-[#111111]">Tambah Produk Toko</h2>
+                            <h2 className="text-[16px] font-semibold text-[#111111]">
+                                {isMedicineSeller ? 'Tambah Produk Apotek / Obat Dokter' : 'Tambah Produk Toko'}
+                            </h2>
                             <button
                                 type="button"
                                 onClick={() => setAddProductOpen(false)}
@@ -2395,7 +2533,11 @@ export default function SellerDashboardPage({
                                     type="text"
                                     value={newProdName}
                                     onChange={(e) => setNewProdName(e.target.value)}
-                                    placeholder="Contoh: Snack Kucing Salmon 150g"
+                                    placeholder={
+                                        newProdCategory === 'Obat Dokter'
+                                            ? 'Contoh: FleaShield Spot-On Kucing 0.5ml'
+                                            : 'Contoh: Snack Kucing Salmon 150g'
+                                    }
                                     className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111]"
                                 />
                             </div>
@@ -2403,7 +2545,7 @@ export default function SellerDashboardPage({
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label htmlFor="prod-cat" className="mb-1 block text-[12px] font-semibold text-[#111111]">
-                                        Kategori (Non-Obat)
+                                        {isMedicineSeller ? 'Kategori Produk' : 'Kategori (Non-Obat)'}
                                     </label>
                                     <select
                                         id="prod-cat"
@@ -2411,6 +2553,7 @@ export default function SellerDashboardPage({
                                         onChange={(e) => setNewProdCategory(e.target.value)}
                                         className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3 text-[13px] text-[#111111]"
                                     >
+                                        {isMedicineSeller && <option value="Obat Dokter">Obat Dokter</option>}
                                         <option value="Makanan">Makanan</option>
                                         <option value="Perlengkapan">Perlengkapan</option>
                                         <option value="Aksesoris">Aksesoris</option>
@@ -2473,13 +2616,74 @@ export default function SellerDashboardPage({
                                     rows={2}
                                     value={newProdDesc}
                                     onChange={(e) => setNewProdDesc(e.target.value)}
-                                    placeholder="Jelaskan bahan, ukuran, atau manfaat produk..."
+                                    placeholder="Jelaskan bahan, indikasi, ukuran, atau manfaat produk..."
                                     className="w-full rounded-xl bg-[#F5F5F5] p-3 text-[13px] text-[#111111]"
                                 />
                             </div>
 
+                            {newProdCategory === 'Obat Dokter' && (
+                                <div className="space-y-3 rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] p-4">
+                                    <p className="text-[12px] font-semibold text-[#111111]">
+                                        Kelengkapan Label Dokter Hewan (Wajib Validasi Admin)
+                                    </p>
+                                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                        <input
+                                            type="text"
+                                            value={doctorLabelNumber}
+                                            onChange={(e) => setDoctorLabelNumber(e.target.value)}
+                                            placeholder="No. Label (VET-RX-2026-...)"
+                                            className="min-h-[38px] w-full rounded-xl bg-white px-3 text-[12.5px] text-[#111111] border border-[#E5E5E5]"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={verifiedDoctorName}
+                                            onChange={(e) => setVerifiedDoctorName(e.target.value)}
+                                            placeholder="Nama Dokter Penanggung Jawab"
+                                            className="min-h-[38px] w-full rounded-xl bg-white px-3 text-[12.5px] text-[#111111] border border-[#E5E5E5]"
+                                        />
+                                    </div>
+                                    <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-[#CCCCCC] bg-white px-3 py-2.5 text-[12px]">
+                                        <span className="flex min-w-0 items-center gap-2 text-[#111111]">
+                                            <PaperclipIcon className="h-4 w-4 shrink-0" />
+                                            <span className="truncate font-medium">
+                                                {labelImageName || 'Unggah Foto Kemasan Label Dokter (JPG/PNG)'}
+                                            </span>
+                                        </span>
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={(e) => setLabelImageName(e.target.files?.[0]?.name || '')}
+                                            className="sr-only"
+                                        />
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={activeIngredients}
+                                        onChange={(e) => setActiveIngredients(e.target.value)}
+                                        placeholder="Kandungan aktif (misal: Miconazole nitrate 2%)"
+                                        className="min-h-[38px] w-full rounded-xl bg-white px-3 text-[12.5px] text-[#111111] border border-[#E5E5E5]"
+                                    />
+                                    <textarea
+                                        rows={2}
+                                        value={dosageInstruction}
+                                        onChange={(e) => setDosageInstruction(e.target.value)}
+                                        placeholder="Dosis anjuran & aturan pakai"
+                                        className="w-full rounded-xl bg-white p-2.5 text-[12.5px] text-[#111111] border border-[#E5E5E5]"
+                                    />
+                                    <textarea
+                                        rows={2}
+                                        value={medicineWarnings}
+                                        onChange={(e) => setMedicineWarnings(e.target.value)}
+                                        placeholder="Peringatan & kontraindikasi"
+                                        className="w-full rounded-xl bg-white p-2.5 text-[12.5px] text-[#111111] border border-[#E5E5E5]"
+                                    />
+                                </div>
+                            )}
+
                             <p className="rounded-xl bg-[#F5F5F5] p-3 text-[11px] text-[#595959]">
-                                Batasan sistem: Penjual umum hanya dapat menambahkan produk non-obat. Kategori Obat Dokter hanya tersedia pada portal Penjual Obat Terverifikasi.
+                                {isMedicineSeller
+                                    ? 'Aturan Obat Hewan: Produk Obat Dokter hanya tayang di katalog publik setelah label kemasan lolos validasi Admin.'
+                                    : 'Batasan sistem: Penjual umum hanya dapat menambahkan produk non-obat. Kategori Obat Dokter hanya tersedia pada portal Penjual Obat Terverifikasi.'}
                             </p>
 
                             {addProdError && <p className="text-[12px] text-[#991B1B]">{addProdError}</p>}
@@ -2496,7 +2700,7 @@ export default function SellerDashboardPage({
                                     type="submit"
                                     className="min-h-[42px] rounded-xl bg-[#18181B] px-6 text-[13px] font-semibold text-white hover:bg-[#2B2B2B]"
                                 >
-                                    Simpan ke Katalog
+                                    {newProdCategory === 'Obat Dokter' ? 'Ajukan Validasi Admin' : 'Simpan ke Katalog'}
                                 </button>
                             </div>
                         </form>
