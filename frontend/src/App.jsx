@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { EDUCATION_ARTICLES, EXPERTS, PRODUCTS, ROLES_SPEC } from './data/animoraData';
-import { fetchExperts, fetchProducts } from './services/api';
+import {
+    EDUCATION_ARTICLES,
+    EXPERTS,
+    INITIAL_ADMIN_QUEUES,
+    INITIAL_AI_HISTORY,
+    INITIAL_USER_ORDERS,
+    PRODUCTS,
+    ROLES_SPEC,
+} from './data/animoraData';
+import { clearAuthSession, fetchExperts, fetchProducts, getStoredAuthSession } from './services/api';
 import Header from './components/Header';
 import MobileBottomNav from './components/MobileBottomNav';
 import HomePage from './components/HomePage';
@@ -16,6 +24,9 @@ import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import MoraAiPage from './components/MoraAiPage';
 import SellerDashboardPage from './components/SellerDashboardPage';
+import UserOrdersPage from './components/UserOrdersPage';
+import ExpertDashboardPage from './components/ExpertDashboardPage';
+import AdminDashboardPage from './components/AdminDashboardPage';
 import { CameraIcon, ChatIcon, CloseIcon } from './components/Icons';
 import { ProductVisual } from './components/ProductVisuals';
 import {
@@ -30,9 +41,11 @@ import {
 function resolvePageFromPath(pathname) {
     const clean = (pathname || '/').replace(/\/+$/, '') || '/';
     if (clean === '/admin/login') return 'admin-login';
+    if (clean === '/admin' || clean === '/admin/verifications') return 'admin-dashboard';
     if (clean === '/login') return 'login';
     if (clean === '/register') return 'register';
     if (clean === '/katalog') return 'catalog';
+    if (clean === '/orders') return 'orders';
     if (clean === '/checkout') return 'checkout';
     if (clean.startsWith('/produk/')) return 'product-detail';
     if (clean.startsWith('/edukasi/')) return 'article-detail';
@@ -42,6 +55,7 @@ function resolvePageFromPath(pathname) {
     if (clean === '/pakar') return 'experts';
     if (clean === '/ai-scan') return 'ai-scan';
     if (clean === '/seller/dashboard') return 'seller-dashboard';
+    if (clean === '/expert/dashboard') return 'expert-dashboard';
     return 'home';
 }
 
@@ -90,11 +104,14 @@ export default function App() {
     const [cartToast, setCartToast] = useState(null);
     const [cartBump, setCartBump] = useState(false);
     const toastTimerRef = useRef(null);
-    const [currentUser, setCurrentUser] = useState(null);
+    const [currentUser, setCurrentUser] = useState(() => getStoredAuthSession().user);
     const [loginNotice, setLoginNotice] = useState('');
     const [products, setProducts] = useState(PRODUCTS);
     const [experts, setExperts] = useState(EXPERTS);
     const [articles, setArticles] = useState(EDUCATION_ARTICLES);
+    const [userOrders, setUserOrders] = useState(INITIAL_USER_ORDERS);
+    const [aiHistory, setAiHistory] = useState(INITIAL_AI_HISTORY);
+    const [adminQueues, setAdminQueues] = useState(INITIAL_ADMIN_QUEUES);
     const [apiSource, setApiSource] = useState('local');
 
     // Measure fixed header height so main content never sits behind the fixed navbar
@@ -144,9 +161,12 @@ export default function App() {
 
     const navigateToPage = (page) => {
         if (page === 'catalog') navigateToPath('/katalog');
+        else if (page === 'orders') navigateToPath('/orders');
         else if (page === 'education') navigateToPath('/edukasi');
         else if (page === 'experts') navigateToPath('/pakar');
         else if (page === 'expert-chat') navigateToPath('/pakar/chat');
+        else if (page === 'expert-dashboard') navigateToPath('/expert/dashboard');
+        else if (page === 'admin-dashboard') navigateToPath('/admin');
         else if (page === 'ai-scan') navigateToPath('/ai-scan');
         else if (page === 'seller-dashboard') navigateToPath('/seller/dashboard');
         else if (page === 'checkout') navigateToPath('/checkout');
@@ -275,8 +295,10 @@ export default function App() {
     const toggleListItem = (list, value) =>
         list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
+    const publicProducts = useMemo(() => products.filter((p) => !p.isSuspended), [products]);
+
     const filteredProducts = useMemo(() => {
-        return products.filter((product) => {
+        return publicProducts.filter((product) => {
             if (searchQuery.trim()) {
                 const q = searchQuery.toLowerCase();
                 const matchText =
@@ -313,7 +335,7 @@ export default function App() {
             return true;
         });
     }, [
-        products,
+        publicProducts,
         searchQuery,
         selectedCategories,
         selectedPets,
@@ -428,14 +450,26 @@ export default function App() {
         navigateToPath('/katalog');
     };
 
-    const handleLoginSuccess = (user) => {
-        setCurrentUser(user);
-        setLoginNotice(`Berhasil masuk sebagai ${user.roleLabel} (${user.email}).`);
-        if (user.role === 'seller') {
+    const redirectByRole = (role) => {
+        if (role === 'seller' || role === 'medicine_seller') {
             navigateToPath('/seller/dashboard');
             return;
         }
+        if (role === 'expert') {
+            navigateToPath('/expert/dashboard');
+            return;
+        }
+        if (role === 'admin') {
+            navigateToPath('/admin');
+            return;
+        }
         navigateToPath('/');
+    };
+
+    const handleLoginSuccess = (user) => {
+        setCurrentUser(user);
+        setLoginNotice(`Berhasil masuk sebagai ${user.roleLabel} (${user.email}).`);
+        redirectByRole(user.role);
     };
 
     const handleRegisterSuccess = (user) => {
@@ -445,15 +479,234 @@ export default function App() {
                 ? ' Akun berstatus Menunggu Verifikasi Admin.'
                 : '';
         setLoginNotice(`Pendaftaran ${user.roleLabel} berhasil (${user.email}).${pendingInfo}`);
-        if (user.role === 'seller') {
-            navigateToPath('/seller/dashboard');
-            return;
+
+        if (user.role === 'medicine_seller') {
+            setAdminQueues((prev) => ({
+                ...prev,
+                stores: [
+                    {
+                        id: `ver-store-${Date.now()}`,
+                        storeName: user.storeName || user.name,
+                        ownerName: user.name,
+                        email: user.email,
+                        city: 'Indonesia',
+                        licenseNumber: user.licenseNumber || 'SIPA-PENDING',
+                        vetSupervisor: user.vetSupervisor || 'Dokter Penanggung Jawab',
+                        documentName: 'dokumen-registrasi-apotek.pdf',
+                        submittedAt: 'Baru saja',
+                        status: 'pending',
+                        note: '',
+                    },
+                    ...prev.stores,
+                ],
+            }));
         }
-        navigateToPath('/');
+
+        if (user.role === 'expert') {
+            setAdminQueues((prev) => ({
+                ...prev,
+                experts: [
+                    {
+                        id: `ver-exp-${Date.now()}`,
+                        name: user.name,
+                        email: user.email,
+                        specialty: user.specialty || 'Dokter Hewan Umum',
+                        specialtyCategory: 'Kesehatan Umum & Kulit',
+                        petFocus: 'Kucing & Anjing',
+                        licenseNumber: user.licenseNumber || 'STRV-PENDING',
+                        documentName: 'strv-registrasi-pakar.pdf',
+                        chatRate: 45000,
+                        hireRate: 180000,
+                        submittedAt: 'Baru saja',
+                        status: 'pending',
+                        note: '',
+                    },
+                    ...prev.experts,
+                ],
+            }));
+        }
+
+        redirectByRole(user.role);
+    };
+
+    const handleLogout = () => {
+        clearAuthSession();
+        setCurrentUser(null);
+        setLoginNotice('');
     };
 
     const handleAddSellerProduct = (newProduct) => {
         setProducts((prev) => [newProduct, ...prev]);
+    };
+
+    const handleSubmitMedicineForReview = (medEntry) => {
+        setAdminQueues((prev) => ({
+            ...prev,
+            medicines: [medEntry, ...prev.medicines],
+        }));
+    };
+
+    const handleDecideStore = (storeId, status, note) => {
+        setAdminQueues((prev) => {
+            const target = prev.stores.find((s) => s.id === storeId);
+            if (target && currentUser && currentUser.email === target.email) {
+                setCurrentUser((u) => (u ? { ...u, verificationStatus: status } : u));
+            }
+            return {
+                ...prev,
+                stores: prev.stores.map((s) => (s.id === storeId ? { ...s, status, note } : s)),
+            };
+        });
+    };
+
+    const handleDecideMedicine = (medId, status, note) => {
+        setAdminQueues((prev) => {
+            const target = prev.medicines.find((m) => m.id === medId);
+            if (target && status === 'approved') {
+                const publishedProduct = {
+                    id: `prod-med-${Date.now()}`,
+                    slug: `obat-${target.productName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
+                    name: target.productName,
+                    description:
+                        target.description ||
+                        `Obat berlabel dokter hewan (${target.doctorLabelNumber}) dari ${target.storeName}.`,
+                    price: target.price,
+                    category: 'Obat Dokter',
+                    petType: target.petType,
+                    sellerName: target.storeName,
+                    sellerType: 'Penjual Obat Terverifikasi',
+                    visual: 'medicine-dropper',
+                    isNew: true,
+                    isMedicine: true,
+                    stock: target.stock || 15,
+                    doctorLabel: {
+                        labelNumber: target.doctorLabelNumber,
+                        verifiedBy: `${target.verifiedDoctorName} (Terverifikasi Admin)`,
+                        activeIngredients: target.activeIngredients,
+                        dosage: target.dosage,
+                        warning: target.warning,
+                    },
+                };
+                setProducts((curr) => [publishedProduct, ...curr]);
+            }
+            return {
+                ...prev,
+                medicines: prev.medicines.map((m) => (m.id === medId ? { ...m, status, note } : m)),
+            };
+        });
+    };
+
+    const handleDecideExpert = (expId, status, note) => {
+        setAdminQueues((prev) => {
+            const target = prev.experts.find((e) => e.id === expId);
+            if (target && status === 'verified') {
+                setExperts((curr) => {
+                    if (curr.some((x) => x.name === target.name)) return curr;
+                    return [
+                        {
+                            id: `exp-${Date.now()}`,
+                            name: target.name,
+                            specialty: target.specialty,
+                            specialtyCategory: target.specialtyCategory || 'Kesehatan Umum & Kulit',
+                            petFocus: target.petFocus || 'Kucing & Anjing',
+                            petTypes: ['Kucing', 'Anjing'],
+                            license: target.licenseNumber,
+                            experienceYears: 3,
+                            rating: 5.0,
+                            reviewCount: 0,
+                            bio: `${target.specialty} yang telah diverifikasi Admin Animora.`,
+                            certifications: [`STRV Terverifikasi (${target.licenseNumber})`],
+                            chatRate: target.chatRate || 45000,
+                            hireRate: target.hireRate || 180000,
+                            schedule: 'Senin - Sabtu, 09.00 - 18.00 WIB',
+                            available: true,
+                            statusLabel: 'Tersedia',
+                            visual: 'expert-nadia',
+                            reviews: [],
+                        },
+                        ...curr,
+                    ];
+                });
+                if (currentUser && currentUser.email === target.email) {
+                    setCurrentUser((u) => (u ? { ...u, verificationStatus: 'verified' } : u));
+                }
+            }
+            return {
+                ...prev,
+                experts: prev.experts.map((e) => (e.id === expId ? { ...e, status, note } : e)),
+            };
+        });
+    };
+
+    const handleToggleProductActive = (productId) => {
+        setProducts((prev) =>
+            prev.map((p) => (p.id === productId ? { ...p, isSuspended: !p.isSuspended } : p))
+        );
+    };
+
+    const handleResolveDispute = (disputeId, nextStatus) => {
+        setAdminQueues((prev) => ({
+            ...prev,
+            disputes: prev.disputes.map((d) => (d.id === disputeId ? { ...d, status: nextStatus } : d)),
+        }));
+    };
+
+    const handleProcessPayout = (payoutId) => {
+        setAdminQueues((prev) => ({
+            ...prev,
+            payouts: prev.payouts.map((p) => (p.id === payoutId ? { ...p, status: 'processed' } : p)),
+        }));
+    };
+
+    const handlePayOrder = (orderNumber) => {
+        setUserOrders((prev) =>
+            prev.map((ord) =>
+                ord.orderNumber === orderNumber
+                    ? {
+                          ...ord,
+                          paymentStatus: 'paid',
+                          storeOrders: ord.storeOrders.map((so) =>
+                              so.status === 'menunggu_pembayaran' ? { ...so, status: 'diproses' } : so
+                          ),
+                      }
+                    : ord
+            )
+        );
+    };
+
+    const handleCompleteStoreOrder = (orderNumber, storeOrderId) => {
+        setUserOrders((prev) =>
+            prev.map((ord) =>
+                ord.orderNumber === orderNumber
+                    ? {
+                          ...ord,
+                          storeOrders: ord.storeOrders.map((so) =>
+                              so.id === storeOrderId ? { ...so, status: 'selesai' } : so
+                          ),
+                      }
+                    : ord
+            )
+        );
+    };
+
+    const handleSubmitDispute = (disputeData) => {
+        setAdminQueues((prev) => ({
+            ...prev,
+            disputes: [
+                {
+                    id: `disp-${Date.now()}`,
+                    orderNumber: disputeData.orderNumber,
+                    invoiceCode: disputeData.invoiceCode,
+                    buyerName: currentUser?.name || 'Pemilik Hewan',
+                    storeName: disputeData.storeName,
+                    reason: disputeData.reason,
+                    amount: disputeData.amount,
+                    status: 'open',
+                    submittedAt: 'Baru saja',
+                },
+                ...prev.disputes,
+            ],
+        }));
     };
 
     const handleAddArticle = (newArticle) => {
@@ -478,7 +731,9 @@ export default function App() {
         activePage === 'login' ||
         activePage === 'admin-login' ||
         activePage === 'register' ||
-        activePage === 'seller-dashboard';
+        activePage === 'seller-dashboard' ||
+        activePage === 'expert-dashboard' ||
+        activePage === 'admin-dashboard';
 
     return (
         <div className="flex min-h-[100dvh] flex-col bg-white text-[#111111]">
@@ -490,47 +745,51 @@ export default function App() {
                     onNavigate={navigateToPage}
                     onOpenMenu={() => setMenuOpen(true)}
                     onOpenAiScan={() => openMoraAiPage(null)}
-                    onOpenExperts={() => navigateToPath('/pakar')}
                     onOpenCart={() => setCartOpen(true)}
                     onOpenLogin={() => navigateToPath('/login')}
-                    onLogout={() => {
-                        setCurrentUser(null);
-                        setLoginNotice('');
-                    }}
+                    onLogout={handleLogout}
                     onOpenNotifications={() => setNotificationsOpen(true)}
                     cartCount={cartCount}
                     cartBump={cartBump}
                     searchQuery={searchQuery}
                     onSearchChange={setSearchQuery}
-                    selectedCategoryDropdown={selectedCategories.length === 1 ? selectedCategories[0] : ''}
-                    onCategoryDropdownChange={(value) => {
-                        setSelectedCategories(value ? [value] : []);
-                    }}
-                    onlyNewFilter={onlyNewFilter}
-                    onToggleNewFilter={() => setOnlyNewFilter((prev) => !prev)}
-                    onlyMedicineFilter={selectedCategories.includes('Obat Dokter')}
-                    onToggleMedicineFilter={() =>
-                        setSelectedCategories((prev) => toggleListItem(prev, 'Obat Dokter'))
-                    }
-                    quickPetFilter={quickPetFilter}
-                    onQuickPetChange={setQuickPetFilter}
                 />
             )}
 
             {activePage === 'seller-dashboard' ? (
                 <SellerDashboardPage
                     allProducts={products}
+                    pendingMedicines={adminQueues.medicines}
                     currentUser={currentUser}
                     onAddSellerProduct={handleAddSellerProduct}
+                    onSubmitMedicineForReview={handleSubmitMedicineForReview}
                     onNavigatePath={navigateToPath}
-                    onLogout={() => {
-                        setCurrentUser(null);
-                        setLoginNotice('');
-                    }}
+                    onLogout={handleLogout}
+                />
+            ) : activePage === 'expert-dashboard' ? (
+                <ExpertDashboardPage
+                    currentUser={currentUser}
+                    allProducts={publicProducts}
+                    onNavigatePath={navigateToPath}
+                    onLogout={handleLogout}
+                />
+            ) : activePage === 'admin-dashboard' ? (
+                <AdminDashboardPage
+                    currentUser={currentUser}
+                    allProducts={products}
+                    adminQueues={adminQueues}
+                    onDecideStore={handleDecideStore}
+                    onDecideMedicine={handleDecideMedicine}
+                    onDecideExpert={handleDecideExpert}
+                    onToggleProductActive={handleToggleProductActive}
+                    onResolveDispute={handleResolveDispute}
+                    onProcessPayout={handleProcessPayout}
+                    onNavigatePath={navigateToPath}
+                    onLogout={handleLogout}
                 />
             ) : activePage === 'ai-scan' ? (
                 <MoraAiPage
-                    products={products}
+                    products={publicProducts}
                     experts={experts}
                     currentUser={currentUser}
                     initialPreset={aiInitialPreset}
@@ -542,6 +801,7 @@ export default function App() {
                     onConsultExpert={(expert, mode, attachedScanLabel) =>
                         handleExpertAction(expert, mode, attachedScanLabel)
                     }
+                    onScanRecorded={(entry) => setAiHistory((prev) => [entry, ...prev])}
                 />
             ) : activePage === 'expert-chat' ? (
                 <ExpertChatPage
@@ -559,7 +819,10 @@ export default function App() {
                     currentUser={currentUser}
                     isDirectBuy={Boolean(directCheckoutProduct)}
                     onBack={() => navigateToPath(checkoutBackPath)}
-                    onCompleteOrder={(wasDirect) => {
+                    onCompleteOrder={(wasDirect, createdOrder) => {
+                        if (createdOrder) {
+                            setUserOrders((prev) => [createdOrder, ...prev]);
+                        }
                         if (wasDirect) setDirectCheckoutProduct(null);
                         else setCartItems([]);
                     }}
@@ -580,13 +843,13 @@ export default function App() {
                 <>
                     <div className="flex-1" style={{ paddingTop: `${headerHeight + 20}px` }}>
                         {loginNotice && (
-                            <div className="mx-auto mb-3 w-full max-w-[1280px] px-6 sm:px-8 lg:px-12">
+                            <div className="mx-auto mb-4 w-full max-w-[1280px] px-4 sm:px-8 lg:px-12">
                                 <div className="flex items-center justify-between gap-4 rounded-xl border border-[#E5E5E5] bg-[#F5F5F5] px-4 py-2.5 text-[13px] text-[#111111]">
                                     <span>{loginNotice}</span>
                                     <button
                                         type="button"
                                         onClick={() => setLoginNotice('')}
-                                        className="text-[12px] font-medium text-[#595959] hover:text-[#111111]"
+                                        className="shrink-0 text-[12px] font-semibold text-[#595959] hover:text-[#111111]"
                                     >
                                         Tutup
                                     </button>
@@ -596,7 +859,7 @@ export default function App() {
 
                         {activePage === 'home' ? (
                             <HomePage
-                                products={products}
+                                products={publicProducts}
                                 experts={experts}
                                 onNavigateCatalog={() => navigateToPath('/katalog')}
                                 onNavigateExperts={() => navigateToPath('/pakar')}
@@ -607,6 +870,24 @@ export default function App() {
                                 onOpenExpert={(expert, mode) => handleExpertAction(expert, mode)}
                                 wishlistIds={wishlistIds}
                                 onToggleWishlist={handleToggleWishlist}
+                            />
+                        ) : activePage === 'orders' ? (
+                            <UserOrdersPage
+                                orders={userOrders}
+                                aiHistory={aiHistory}
+                                allProducts={publicProducts}
+                                wishlistIds={wishlistIds}
+                                onPayOrder={handlePayOrder}
+                                onCompleteStoreOrder={handleCompleteStoreOrder}
+                                onSubmitDispute={handleSubmitDispute}
+                                onToggleWishlist={handleToggleWishlist}
+                                onAddToCart={handleAddToCart}
+                                onOpenProduct={openProductDetailPage}
+                                onOpenAiScan={(preset) => openMoraAiPage(preset)}
+                                onConsultScanWithExpert={(scanLabel) =>
+                                    openExpertChatPage(experts[0], scanLabel)
+                                }
+                                onNavigatePath={navigateToPath}
                             />
                         ) : activePage === 'experts' ? (
                             <ExpertsPage
@@ -629,11 +910,11 @@ export default function App() {
                         ) : activePage === 'product-detail' ? (
                             <ProductDetailPage
                                 product={
-                                    products.find(
+                                    publicProducts.find(
                                         (p) => p.slug === selectedProductSlug || p.id === selectedProductSlug
                                     ) || null
                                 }
-                                allProducts={products}
+                                allProducts={publicProducts}
                                 currentUser={currentUser}
                                 wishlistIds={wishlistIds}
                                 cartIds={cartIds}
@@ -654,7 +935,7 @@ export default function App() {
                                     ) || null
                                 }
                                 allArticles={articles}
-                                products={products}
+                                products={publicProducts}
                                 currentUser={currentUser}
                                 onAddComment={handleAddComment}
                                 onOpenArticleDetail={openArticleDetailPage}
@@ -671,7 +952,7 @@ export default function App() {
                             />
                         ) : (
                             <CatalogPage
-                                allProducts={products}
+                                allProducts={publicProducts}
                                 filteredProducts={filteredProducts}
                                 isLoading={isCatalogLoading}
                                 selectedCategories={selectedCategories}
@@ -887,7 +1168,7 @@ export default function App() {
                             {currentUser.roleLabel} · {currentUser.email}
                         </p>
                         <div className="mt-4 space-y-2">
-                            {currentUser.role === 'seller' && (
+                            {(currentUser.role === 'seller' || currentUser.role === 'medicine_seller') && (
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -896,14 +1177,49 @@ export default function App() {
                                     }}
                                     className="min-h-[42px] w-full rounded-xl bg-[#18181B] px-4 text-[13px] font-semibold text-white"
                                 >
-                                    Buka Dashboard Toko
+                                    {currentUser.role === 'medicine_seller'
+                                        ? 'Buka Dashboard Apotek'
+                                        : 'Buka Dashboard Toko'}
+                                </button>
+                            )}
+                            {currentUser.role === 'expert' && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setAccountSheetOpen(false);
+                                        navigateToPath('/expert/dashboard');
+                                    }}
+                                    className="min-h-[42px] w-full rounded-xl bg-[#18181B] px-4 text-[13px] font-semibold text-white"
+                                >
+                                    Buka Dashboard Pakar
+                                </button>
+                            )}
+                            {currentUser.role === 'admin' && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setAccountSheetOpen(false);
+                                        navigateToPath('/admin');
+                                    }}
+                                    className="min-h-[42px] w-full rounded-xl bg-[#18181B] px-4 text-[13px] font-semibold text-white"
+                                >
+                                    Buka Panel Admin
                                 </button>
                             )}
                             <button
                                 type="button"
                                 onClick={() => {
-                                    setCurrentUser(null);
-                                    setLoginNotice('');
+                                    setAccountSheetOpen(false);
+                                    navigateToPath('/orders');
+                                }}
+                                className="min-h-[42px] w-full rounded-xl border border-[#E5E5E5] px-4 text-[13px] font-medium text-[#111111]"
+                            >
+                                Pesanan, Riwayat AI &amp; Wishlist
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    handleLogout();
                                     setAccountSheetOpen(false);
                                 }}
                                 className="min-h-[42px] w-full rounded-xl border border-[#E5E5E5] px-4 text-[13px] font-medium text-[#111111]"

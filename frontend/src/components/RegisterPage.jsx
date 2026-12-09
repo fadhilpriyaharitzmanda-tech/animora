@@ -71,6 +71,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
     const [chatRate, setChatRate] = useState('45000');
     const [hireRate, setHireRate] = useState('180000');
     const [schedule, setSchedule] = useState('');
+    const [docFile, setDocFile] = useState(null);
     const [docFileName, setDocFileName] = useState('');
     const [agreed, setAgreed] = useState(false);
 
@@ -168,6 +169,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
             hireRate: Number(hireRate) || 0,
             schedule: schedule.trim(),
             documentName: docFileName,
+            documentFile: docFile,
         });
 
         setIsSubmitting(false);
@@ -185,6 +187,10 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
             email: email.trim(),
             role: selectedRole,
             roleLabel: activeRole.shortLabel,
+            storeName: storeName.trim() || undefined,
+            licenseNumber: licenseNumber.trim() || undefined,
+            vetSupervisor: vetSupervisor.trim() || undefined,
+            specialty: specialty.trim() || undefined,
             verificationStatus: res.data.verificationStatus,
         });
     };
@@ -588,7 +594,19 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                                                 id="reg-doc-upload"
                                                 type="file"
                                                 accept=".pdf,image/*"
-                                                onChange={(e) => setDocFileName(e.target.files?.[0]?.name || '')}
+                                                onChange={(e) => {
+                                                    const file = e.target.files?.[0] || null;
+                                                    if (file && file.size > 5 * 1024 * 1024) {
+                                                        setFeedback({
+                                                            type: 'error',
+                                                            message: 'Ukuran dokumen maksimal 5 MB (PDF/JPG/PNG).',
+                                                        });
+                                                        return;
+                                                    }
+                                                    setFeedback({ type: '', message: '' });
+                                                    setDocFile(file);
+                                                    setDocFileName(file?.name || '');
+                                                }}
                                                 className="sr-only"
                                             />
                                         </label>

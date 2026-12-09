@@ -122,16 +122,6 @@ export default function HomePage({
                         >
                             <ProductVisual type="food-cat" className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]" />
                         </button>
-                        <button
-                            type="button"
-                            onClick={() => onToggleWishlist('prod-1')}
-                            aria-label="Simpan NutriCare Indoor ke wishlist"
-                            className={`absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-white transition-colors ${
-                                wishlistIds.includes('prod-1') ? 'text-[#DC2626]' : 'text-[#595959] hover:text-[#111111]'
-                            }`}
-                        >
-                            <HeartIcon filled={wishlistIds.includes('prod-1')} className="h-4 w-4" />
-                        </button>
                     </div>
                     <div className="mt-2.5 flex flex-col gap-0.5 sm:mt-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
                         <h2 className="text-[13.5px] font-semibold text-[#111111] sm:text-[14px]">Makanan &amp; Nutrisi</h2>
@@ -148,16 +138,6 @@ export default function HomePage({
                             className="block h-full w-full"
                         >
                             <ProductVisual type="bed-linen" className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]" />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => onToggleWishlist('prod-3')}
-                            aria-label="Simpan Kasur Linen ke wishlist"
-                            className={`absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-white transition-colors ${
-                                wishlistIds.includes('prod-3') ? 'text-[#DC2626]' : 'text-[#595959] hover:text-[#111111]'
-                            }`}
-                        >
-                            <HeartIcon filled={wishlistIds.includes('prod-3')} className="h-4 w-4" />
                         </button>
                     </div>
                     <div className="mt-2.5 flex flex-col gap-0.5 sm:mt-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
