@@ -192,8 +192,8 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
     return (
         <main className="flex min-h-[100dvh] w-full items-center justify-center bg-[#FAFAFA] px-4 py-4 sm:px-6 lg:h-[100dvh] lg:overflow-hidden">
             <div className="grid w-full max-w-[1060px] grid-cols-1 gap-5 rounded-[28px] border border-[#E5E5E5] bg-white p-4 sm:p-5 lg:h-[min(650px,calc(100dvh-2rem))] lg:grid-cols-12 lg:gap-7 lg:p-6">
-                {/* Left Visual Panel */}
-                <section className="flex flex-col justify-between overflow-hidden rounded-[22px] bg-[#EAECEF] px-7 pt-7 text-[#111111] lg:col-span-6 lg:px-8 lg:pt-8">
+                {/* Left Visual Panel (hidden on mobile so mobile shows full registration form cleanly) */}
+                <section className="hidden flex-col justify-between overflow-hidden rounded-[22px] bg-[#EAECEF] px-7 pt-7 text-[#111111] lg:col-span-6 lg:flex lg:px-8 lg:pt-8">
                     <div>
                         <button
                             type="button"
@@ -241,6 +241,17 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
                 {/* Right Multi-Step Register Form Panel */}
                 <section className="flex flex-col justify-center px-2 py-2 sm:px-4 lg:col-span-6 lg:px-5">
                     <div className="mx-auto w-full max-w-[410px]">
+                        <div className="mb-3 flex items-center justify-between lg:hidden">
+                            <button
+                                type="button"
+                                onClick={() => onNavigatePath('/')}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#E5E5E5] bg-white px-3 text-[12px] font-medium text-[#111111]"
+                            >
+                                <ArrowLeftIcon className="h-3.5 w-3.5" />
+                                <span>Beranda</span>
+                            </button>
+                        </div>
+
                         <div className="flex items-center justify-center">
                             <img
                                 src="/images/animora-logo.png"

@@ -21,6 +21,7 @@
         font-family: var(--font-sans);
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+        overflow-x: clip;
     }
 
     body {
@@ -28,6 +29,16 @@
         min-block-size: 100dvh;
         background-color: #ffffff;
         color: #111111;
+        overflow-x: clip;
+    }
+
+    .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+        display: none;
     }
 
     button:focus-visible,

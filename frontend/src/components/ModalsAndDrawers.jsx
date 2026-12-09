@@ -188,6 +188,16 @@ export function NavDrawer({
                             type="button"
                             onClick={() => {
                                 onClose();
+                                onNavigatePath('/pakar/chat');
+                            }}
+                            className={navItemClass(activePage === 'expert-chat')}
+                        >
+                            <span>Chat Konsultasi Pakar</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                onClose();
                                 onOpenCart();
                             }}
                             className={navItemClass(false)}
@@ -872,7 +882,7 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
     );
 }
 
-export function CartDrawer({ open, onClose, cartItems, onUpdateQty, onRemoveItem, onClearCart }) {
+export function CartDrawer({ open, onClose, cartItems, onUpdateQty, onRemoveItem, onClearCart, onCheckout }) {
     const [checkoutNotice, setCheckoutNotice] = useState('');
     const total = cartItems.reduce((sum, item) => sum + item.product.price * item.qty, 0);
 
@@ -953,8 +963,13 @@ export function CartDrawer({ open, onClose, cartItems, onUpdateQty, onRemoveItem
                         <button
                             type="button"
                             onClick={() => {
-                                setCheckoutNotice('Pesanan pratinjau tercatat. Integrasi checkout REST API akan terhubung melalui backend/routes/api.php.');
-                                onClearCart();
+                                onClose();
+                                if (onCheckout) {
+                                    onCheckout();
+                                } else {
+                                    setCheckoutNotice('Pesanan pratinjau tercatat.');
+                                    onClearCart();
+                                }
                             }}
                             className="mt-4 min-h-[44px] w-full rounded-full bg-[#111111] px-5 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
                         >

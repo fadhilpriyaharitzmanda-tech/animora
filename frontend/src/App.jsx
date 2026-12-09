@@ -2,15 +2,22 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EDUCATION_ARTICLES, EXPERTS, PRODUCTS, ROLES_SPEC } from './data/animoraData';
 import { fetchExperts, fetchProducts } from './services/api';
 import Header from './components/Header';
+import MobileBottomNav from './components/MobileBottomNav';
 import HomePage from './components/HomePage';
 import CatalogPage from './components/CatalogPage';
+import ProductDetailPage from './components/ProductDetailPage';
+import CheckoutPage from './components/CheckoutPage';
 import EducationPage from './components/EducationPage';
+import ArticleDetailPage from './components/ArticleDetailPage';
 import ExpertsPage from './components/ExpertsPage';
+import ExpertDetailPage from './components/ExpertDetailPage';
+import ExpertChatPage from './components/ExpertChatPage';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import MoraAiPage from './components/MoraAiPage';
 import SellerDashboardPage from './components/SellerDashboardPage';
-import { CameraIcon, ChatIcon } from './components/Icons';
+import { CameraIcon, ChatIcon, CloseIcon } from './components/Icons';
+import { ProductVisual } from './components/ProductVisuals';
 import {
     CartDrawer,
     ExpertDialog,
@@ -26,17 +33,63 @@ function resolvePageFromPath(pathname) {
     if (clean === '/login') return 'login';
     if (clean === '/register') return 'register';
     if (clean === '/katalog') return 'catalog';
+    if (clean === '/checkout') return 'checkout';
+    if (clean.startsWith('/produk/')) return 'product-detail';
+    if (clean.startsWith('/edukasi/')) return 'article-detail';
     if (clean === '/edukasi') return 'education';
+    if (clean === '/pakar/chat') return 'expert-chat';
+    if (clean.startsWith('/pakar/')) return 'expert-detail';
     if (clean === '/pakar') return 'experts';
     if (clean === '/ai-scan') return 'ai-scan';
     if (clean === '/seller/dashboard') return 'seller-dashboard';
     return 'home';
 }
 
+function resolveProductSlugFromPath(pathname) {
+    const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+    if (clean.startsWith('/produk/')) {
+        return decodeURIComponent(clean.replace(/^\/produk\//, ''));
+    }
+    return '';
+}
+
+function resolveExpertIdFromPath(pathname) {
+    const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+    if (clean.startsWith('/pakar/') && clean !== '/pakar/chat') {
+        return decodeURIComponent(clean.replace(/^\/pakar\//, ''));
+    }
+    return '';
+}
+
+function resolveArticleSlugFromPath(pathname) {
+    const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+    if (clean.startsWith('/edukasi/')) {
+        return decodeURIComponent(clean.replace(/^\/edukasi\//, ''));
+    }
+    return '';
+}
+
 export default function App() {
     const [activePage, setActivePage] = useState(() =>
         typeof window !== 'undefined' ? resolvePageFromPath(window.location.pathname) : 'home'
     );
+    const [selectedProductSlug, setSelectedProductSlug] = useState(() =>
+        typeof window !== 'undefined' ? resolveProductSlugFromPath(window.location.pathname) : ''
+    );
+    const [selectedArticleSlug, setSelectedArticleSlug] = useState(() =>
+        typeof window !== 'undefined' ? resolveArticleSlugFromPath(window.location.pathname) : ''
+    );
+    const [selectedExpertId, setSelectedExpertId] = useState(() =>
+        typeof window !== 'undefined' ? resolveExpertIdFromPath(window.location.pathname) : ''
+    );
+    const [extraReviewsByExpert, setExtraReviewsByExpert] = useState({});
+    const [extraReviewsByProduct, setExtraReviewsByProduct] = useState({});
+    const [directCheckoutProduct, setDirectCheckoutProduct] = useState(null);
+    const [checkoutBackPath, setCheckoutBackPath] = useState('/katalog');
+    const [flyEffect, setFlyEffect] = useState(null);
+    const [cartToast, setCartToast] = useState(null);
+    const [cartBump, setCartBump] = useState(false);
+    const toastTimerRef = useRef(null);
     const [currentUser, setCurrentUser] = useState(null);
     const [loginNotice, setLoginNotice] = useState('');
     const [products, setProducts] = useState(PRODUCTS);
@@ -64,11 +117,13 @@ export default function App() {
 
     // Modal & Drawer states
     const [menuOpen, setMenuOpen] = useState(false);
+    const [accountSheetOpen, setAccountSheetOpen] = useState(false);
     const [cartOpen, setCartOpen] = useState(false);
     const [rolesOpen, setRolesOpen] = useState(false);
     const [notificationsOpen, setNotificationsOpen] = useState(false);
     const [activeProduct, setActiveProduct] = useState(null);
     const [aiInitialPreset, setAiInitialPreset] = useState(null);
+    const [chatLaunch, setChatLaunch] = useState({ expertId: null, attachedScanLabel: '' });
     const [expertState, setExpertState] = useState({
         open: false,
         expert: null,
@@ -81,6 +136,9 @@ export default function App() {
             window.history.pushState({}, '', path);
         }
         setActivePage(resolvePageFromPath(path));
+        setSelectedProductSlug(resolveProductSlugFromPath(path));
+        setSelectedArticleSlug(resolveArticleSlugFromPath(path));
+        setSelectedExpertId(resolveExpertIdFromPath(path));
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
@@ -88,8 +146,10 @@ export default function App() {
         if (page === 'catalog') navigateToPath('/katalog');
         else if (page === 'education') navigateToPath('/edukasi');
         else if (page === 'experts') navigateToPath('/pakar');
+        else if (page === 'expert-chat') navigateToPath('/pakar/chat');
         else if (page === 'ai-scan') navigateToPath('/ai-scan');
         else if (page === 'seller-dashboard') navigateToPath('/seller/dashboard');
+        else if (page === 'checkout') navigateToPath('/checkout');
         else if (page === 'login') navigateToPath('/login');
         else if (page === 'register') navigateToPath('/register');
         else if (page === 'admin-login') navigateToPath('/admin/login');
@@ -101,9 +161,77 @@ export default function App() {
         navigateToPath('/ai-scan');
     };
 
+    const openExpertDetailPage = (expert) => {
+        if (!expert) return;
+        setSelectedExpertId(expert.id);
+        navigateToPath(`/pakar/${expert.id}`);
+    };
+
+    const openArticleDetailPage = (article) => {
+        if (!article) return;
+        const slug = article.slug || article.id;
+        setSelectedArticleSlug(slug);
+        navigateToPath(`/edukasi/${slug}`);
+    };
+
+    const handleAddExpertReview = (expertId, entry) => {
+        setExtraReviewsByExpert((prev) => ({
+            ...prev,
+            [expertId]: [entry, ...(prev[expertId] || [])],
+        }));
+    };
+
+    const openExpertChatPage = (expert = null, attachedScanLabel = '') => {
+        setChatLaunch({
+            expertId: expert?.id || null,
+            attachedScanLabel: attachedScanLabel || '',
+        });
+        navigateToPath('/pakar/chat');
+    };
+
+    const openProductDetailPage = (prod) => {
+        if (!prod) return;
+        setActiveProduct(null);
+        const slug = prod.slug || prod.id;
+        setSelectedProductSlug(slug);
+        navigateToPath(`/produk/${slug}`);
+    };
+
+    const handleAddProductReview = (productId, entry) => {
+        setExtraReviewsByProduct((prev) => ({
+            ...prev,
+            [productId]: [entry, ...(prev[productId] || [])],
+        }));
+    };
+
+    const handleBuyNow = (prod) => {
+        if (!prod) return;
+        const slug = prod.slug || prod.id;
+        setDirectCheckoutProduct({ product: prod, qty: 1 });
+        setCheckoutBackPath(`/produk/${slug}`);
+        navigateToPath('/checkout');
+    };
+
+    const handleCartCheckout = () => {
+        setDirectCheckoutProduct(null);
+        setCheckoutBackPath('/katalog');
+        navigateToPath('/checkout');
+    };
+
+    const handleExpertAction = (expert, mode = 'chat', attachedScanLabel = '') => {
+        if (mode === 'chat') {
+            openExpertChatPage(expert, attachedScanLabel);
+            return;
+        }
+        setExpertState({ open: true, expert, mode: 'hire', attachedScanLabel });
+    };
+
     useEffect(() => {
         const handlePopState = () => {
             setActivePage(resolvePageFromPath(window.location.pathname));
+            setSelectedProductSlug(resolveProductSlugFromPath(window.location.pathname));
+            setSelectedArticleSlug(resolveArticleSlugFromPath(window.location.pathname));
+            setSelectedExpertId(resolveExpertIdFromPath(window.location.pathname));
         };
         window.addEventListener('popstate', handlePopState);
         return () => window.removeEventListener('popstate', handlePopState);
@@ -211,7 +339,7 @@ export default function App() {
         setWishlistIds((prev) => toggleListItem(prev, productId));
     };
 
-    const handleAddToCart = (product) => {
+    const handleAddToCart = (product, event) => {
         setCartItems((prev) => {
             const existing = prev.find((item) => item.product.id === product.id);
             if (existing) {
@@ -221,6 +349,64 @@ export default function App() {
             }
             return [...prev, { product, qty: 1 }];
         });
+
+        // Show notification banner
+        if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+        setCartToast({ id: Date.now(), product });
+        toastTimerRef.current = window.setTimeout(() => {
+            setCartToast(null);
+        }, 3200);
+
+        // Trigger fly-to-cart visual animation when motion is allowed and cart icon exists
+        const reduceMotion =
+            typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+        const cartBtn = typeof document !== 'undefined' ? document.getElementById('animora-header-cart-btn') : null;
+
+        if (!reduceMotion && cartBtn && typeof window !== 'undefined') {
+            const triggerEl = event?.currentTarget;
+            const visualBox = triggerEl?.closest?.('article, section')?.querySelector?.('.aspect-square');
+            const srcRect = (visualBox || triggerEl)?.getBoundingClientRect?.() || {
+                left: window.innerWidth / 2 - 40,
+                top: window.innerHeight / 2 - 40,
+                width: 80,
+                height: 80,
+            };
+            const targetRect = cartBtn.getBoundingClientRect();
+
+            const startSize = Math.min(Math.max(srcRect.width * 0.65, 56), 92);
+            const startX = srcRect.left + srcRect.width / 2 - startSize / 2;
+            const startY = srcRect.top + srcRect.height / 2 - startSize / 2;
+            const endX = targetRect.left + targetRect.width / 2 - startSize / 2;
+            const endY = targetRect.top + targetRect.height / 2 - startSize / 2;
+
+            const animId = Date.now();
+            setFlyEffect({
+                id: animId,
+                visual: product.visual,
+                size: startSize,
+                startX,
+                startY,
+                deltaX: endX - startX,
+                deltaY: endY - startY,
+                launched: false,
+            });
+
+            window.requestAnimationFrame(() => {
+                window.requestAnimationFrame(() => {
+                    setFlyEffect((curr) => (curr && curr.id === animId ? { ...curr, launched: true } : curr));
+                });
+            });
+
+            window.setTimeout(() => {
+                setFlyEffect((curr) => (curr && curr.id === animId ? null : curr));
+                setCartBump(true);
+                window.setTimeout(() => setCartBump(false), 260);
+            }, 520);
+        } else {
+            setCartBump(true);
+            window.setTimeout(() => setCartBump(false), 260);
+        }
     };
 
     const handleUpdateCartQty = (productId, nextQty) => {
@@ -287,6 +473,8 @@ export default function App() {
 
     const isStandalonePage =
         activePage === 'ai-scan' ||
+        activePage === 'expert-chat' ||
+        activePage === 'checkout' ||
         activePage === 'login' ||
         activePage === 'admin-login' ||
         activePage === 'register' ||
@@ -311,6 +499,7 @@ export default function App() {
                     }}
                     onOpenNotifications={() => setNotificationsOpen(true)}
                     cartCount={cartCount}
+                    cartBump={cartBump}
                     searchQuery={searchQuery}
                     onSearchChange={setSearchQuery}
                     selectedCategoryDropdown={selectedCategories.length === 1 ? selectedCategories[0] : ''}
@@ -348,11 +537,33 @@ export default function App() {
                     onBackHome={() => navigateToPath('/')}
                     onNavigatePath={navigateToPath}
                     onSelectCategoryAndGo={handleSelectCategoryAndGo}
-                    onOpenProduct={(prod) => setActiveProduct(prod)}
+                    onOpenProduct={openProductDetailPage}
                     onAddToCart={handleAddToCart}
                     onConsultExpert={(expert, mode, attachedScanLabel) =>
-                        setExpertState({ open: true, expert, mode, attachedScanLabel })
+                        handleExpertAction(expert, mode, attachedScanLabel)
                     }
+                />
+            ) : activePage === 'expert-chat' ? (
+                <ExpertChatPage
+                    experts={experts}
+                    currentUser={currentUser}
+                    initialExpertId={chatLaunch.expertId}
+                    initialScanLabel={chatLaunch.attachedScanLabel}
+                    onBackToExperts={() => navigateToPath('/pakar')}
+                    onNavigatePath={navigateToPath}
+                    onHireExpert={(expert) => handleExpertAction(expert, 'hire', chatLaunch.attachedScanLabel)}
+                />
+            ) : activePage === 'checkout' ? (
+                <CheckoutPage
+                    items={directCheckoutProduct ? [directCheckoutProduct] : cartItems}
+                    currentUser={currentUser}
+                    isDirectBuy={Boolean(directCheckoutProduct)}
+                    onBack={() => navigateToPath(checkoutBackPath)}
+                    onCompleteOrder={(wasDirect) => {
+                        if (wasDirect) setDirectCheckoutProduct(null);
+                        else setCartItems([]);
+                    }}
+                    onNavigatePath={navigateToPath}
                 />
             ) : activePage === 'login' || activePage === 'admin-login' ? (
                 <LoginPage
@@ -391,33 +602,72 @@ export default function App() {
                                 onNavigateExperts={() => navigateToPath('/pakar')}
                                 onSelectCategoryAndGo={handleSelectCategoryAndGo}
                                 onOpenAiScan={(preset) => openMoraAiPage(preset)}
-                                onOpenProduct={(prod) => setActiveProduct(prod)}
+                                onOpenProduct={openProductDetailPage}
                                 onAddToCart={handleAddToCart}
-                                onOpenExpert={(expert, mode) =>
-                                    setExpertState({ open: true, expert, mode, attachedScanLabel: '' })
-                                }
+                                onOpenExpert={(expert, mode) => handleExpertAction(expert, mode)}
                                 wishlistIds={wishlistIds}
                                 onToggleWishlist={handleToggleWishlist}
                             />
                         ) : activePage === 'experts' ? (
                             <ExpertsPage
                                 experts={experts}
-                                currentUser={currentUser}
-                                onOpenExpertAction={(expert, mode) =>
-                                    setExpertState({ open: true, expert, mode, attachedScanLabel: '' })
-                                }
+                                onOpenExpertDetail={openExpertDetailPage}
+                                onOpenExpertAction={(expert, mode) => handleExpertAction(expert, mode)}
                                 onOpenMoraAi={() => openMoraAiPage(null)}
+                            />
+                        ) : activePage === 'expert-detail' ? (
+                            <ExpertDetailPage
+                                expert={experts.find((e) => e.id === selectedExpertId) || null}
+                                allExperts={experts}
+                                currentUser={currentUser}
+                                extraReviewsByExpert={extraReviewsByExpert}
+                                onAddReview={handleAddExpertReview}
+                                onOpenExpertDetail={openExpertDetailPage}
+                                onOpenExpertAction={(expert, mode) => handleExpertAction(expert, mode)}
+                                onBackToExperts={() => navigateToPath('/pakar')}
+                            />
+                        ) : activePage === 'product-detail' ? (
+                            <ProductDetailPage
+                                product={
+                                    products.find(
+                                        (p) => p.slug === selectedProductSlug || p.id === selectedProductSlug
+                                    ) || null
+                                }
+                                allProducts={products}
+                                currentUser={currentUser}
+                                wishlistIds={wishlistIds}
+                                cartIds={cartIds}
+                                extraReviewsByProduct={extraReviewsByProduct}
+                                onAddProductReview={handleAddProductReview}
+                                onToggleWishlist={handleToggleWishlist}
+                                onAddToCart={handleAddToCart}
+                                onBuyNow={handleBuyNow}
+                                onOpenCart={() => setCartOpen(true)}
+                                onOpenProduct={openProductDetailPage}
+                                onBackToCatalog={() => navigateToPath('/katalog')}
+                            />
+                        ) : activePage === 'article-detail' ? (
+                            <ArticleDetailPage
+                                article={
+                                    articles.find(
+                                        (a) => a.slug === selectedArticleSlug || a.id === selectedArticleSlug
+                                    ) || null
+                                }
+                                allArticles={articles}
+                                products={products}
+                                currentUser={currentUser}
+                                onAddComment={handleAddComment}
+                                onOpenArticleDetail={openArticleDetailPage}
+                                onOpenProduct={openProductDetailPage}
+                                onAddToCart={handleAddToCart}
+                                onOpenMoraAi={() => openMoraAiPage(null)}
+                                onBackToEducation={() => navigateToPath('/edukasi')}
                             />
                         ) : activePage === 'education' ? (
                             <EducationPage
                                 articles={articles}
                                 onAddArticle={handleAddArticle}
-                                onAddComment={handleAddComment}
-                                products={products}
-                                currentUser={currentUser}
-                                onOpenProduct={(prod) => setActiveProduct(prod)}
-                                onAddToCart={handleAddToCart}
-                                onOpenMoraAi={() => openMoraAiPage(null)}
+                                onOpenArticleDetail={openArticleDetailPage}
                             />
                         ) : (
                             <CatalogPage
@@ -444,14 +694,14 @@ export default function App() {
                                 onToggleWishlist={handleToggleWishlist}
                                 cartIds={cartIds}
                                 onAddToCart={handleAddToCart}
-                                onOpenProduct={(prod) => setActiveProduct(prod)}
+                                onOpenProduct={openProductDetailPage}
                                 onNavigateHome={() => navigateToPath('/')}
                             />
                         )}
                     </div>
 
                     {/* Editorial Footer matching reference: distinct #F3F3F3 surface + top info + giant full-width "animora" */}
-                    <footer className="w-full overflow-hidden border-t border-[#E5E5E5] bg-[#F3F3F3] text-[#111111]">
+                    <footer className="w-full overflow-hidden border-t border-[#E5E5E5] bg-[#F3F3F3] pb-20 text-[#111111] md:pb-0">
                         <div className="mx-auto w-full max-w-[1280px] px-6 pt-12 pb-6 sm:px-8 lg:px-12">
                             <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
                                 <div className="md:col-span-4">
@@ -610,6 +860,61 @@ export default function App() {
                 </>
             )}
 
+            {!isStandalonePage && (
+                <MobileBottomNav
+                    activePage={activePage}
+                    currentUser={currentUser}
+                    onNavigate={navigateToPage}
+                    onOpenAiScan={() => openMoraAiPage(null)}
+                    onOpenLogin={() => navigateToPath('/login')}
+                    onOpenAccountSheet={() => setAccountSheetOpen(true)}
+                />
+            )}
+
+            {accountSheetOpen && currentUser && (
+                <div
+                    role="dialog"
+                    aria-label="Menu Akun Mobile"
+                    onClick={() => setAccountSheetOpen(false)}
+                    className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 md:hidden"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-md rounded-2xl border border-[#E5E5E5] bg-white p-5"
+                    >
+                        <p className="text-[15px] font-bold text-[#111111]">{currentUser.name}</p>
+                        <p className="text-[12px] text-[#595959]">
+                            {currentUser.roleLabel} · {currentUser.email}
+                        </p>
+                        <div className="mt-4 space-y-2">
+                            {currentUser.role === 'seller' && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setAccountSheetOpen(false);
+                                        navigateToPath('/seller/dashboard');
+                                    }}
+                                    className="min-h-[42px] w-full rounded-xl bg-[#18181B] px-4 text-[13px] font-semibold text-white"
+                                >
+                                    Buka Dashboard Toko
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setCurrentUser(null);
+                                    setLoginNotice('');
+                                    setAccountSheetOpen(false);
+                                }}
+                                className="min-h-[42px] w-full rounded-xl border border-[#E5E5E5] px-4 text-[13px] font-medium text-[#111111]"
+                            >
+                                Keluar Akun
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <NavDrawer
                 open={menuOpen}
                 onClose={() => setMenuOpen(false)}
@@ -648,7 +953,70 @@ export default function App() {
                 onUpdateQty={handleUpdateCartQty}
                 onRemoveItem={handleRemoveCartItem}
                 onClearCart={() => setCartItems([])}
+                onCheckout={handleCartCheckout}
             />
+
+            {/* Fly-to-Cart Product Image Overlay */}
+            {flyEffect && (
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none fixed z-[70] overflow-hidden rounded-2xl border border-[#E5E5E5] bg-[#EAECEF] shadow-lg"
+                    style={{
+                        left: `${flyEffect.startX}px`,
+                        top: `${flyEffect.startY}px`,
+                        width: `${flyEffect.size}px`,
+                        height: `${flyEffect.size}px`,
+                        transform: flyEffect.launched
+                            ? `translate3d(${flyEffect.deltaX}px, ${flyEffect.deltaY}px, 0) scale(0.18)`
+                            : 'translate3d(0, 0, 0) scale(1)',
+                        opacity: flyEffect.launched ? 0.25 : 1,
+                        transition: 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1), opacity 500ms ease',
+                    }}
+                >
+                    <ProductVisual type={flyEffect.visual} className="h-full w-full" />
+                </div>
+            )}
+
+            {/* Add-to-Cart Toast Notification */}
+            {cartToast && !isStandalonePage && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[#E5E5E5] bg-[#111111] p-3 text-white shadow-[0_10px_30px_rgba(17,17,17,0.22)] md:inset-x-auto md:right-6 md:bottom-6 md:w-[360px]"
+                >
+                    <div className="flex min-w-0 items-center gap-3">
+                        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF]">
+                            <ProductVisual type={cartToast.product.visual} className="h-full w-full" />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="truncate text-[12.5px] font-semibold text-white">
+                                {cartToast.product.name}
+                            </p>
+                            <p className="text-[11px] text-[#D4D4D8]">Berhasil masuk ke keranjang</p>
+                        </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setCartToast(null);
+                                setCartOpen(true);
+                            }}
+                            className="rounded-full bg-white px-3 py-1.5 text-[11px] font-semibold text-[#111111] hover:bg-[#EAECEF]"
+                        >
+                            Lihat
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setCartToast(null)}
+                            aria-label="Tutup notifikasi"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#D4D4D8] hover:text-white"
+                        >
+                            <CloseIcon className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
+                </div>
+            )}
 
             <RolesDialog open={rolesOpen} onClose={() => setRolesOpen(false)} />
 

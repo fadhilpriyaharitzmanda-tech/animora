@@ -192,38 +192,26 @@ export default function CatalogPage({
     );
 
     return (
-        <main className="mx-auto w-full max-w-[1280px] px-6 pb-20 sm:px-8 lg:px-12">
-            <section className="grid min-h-[192px] grid-cols-1 items-center overflow-hidden rounded-2xl bg-[#EAECEF] md:grid-cols-[1.15fr_1fr]">
-                <div className="h-40 w-full overflow-hidden md:h-52">
+        <main className="mx-auto w-full max-w-[1280px] px-4 pb-24 sm:px-8 lg:px-12 md:pb-20">
+            {/* Full-bleed Collection Banner on mobile */}
+            <section className="-mx-4 grid min-h-[176px] grid-cols-1 items-center overflow-hidden rounded-none bg-[#EAECEF] sm:mx-0 sm:rounded-2xl md:grid-cols-[1.15fr_1fr]">
+                <div className="h-44 w-full overflow-hidden md:h-52">
                     <CollectionBannerVisual className="h-full w-full object-cover" />
                 </div>
-                <div className="p-7 md:p-9">
+                <div className="p-5 sm:p-7 md:p-9">
                     <p className="text-[12px] font-medium text-[#595959]">- Animora Collection</p>
-                    <h1 className="mt-1.5 text-[24px] font-semibold leading-tight tracking-tight text-[#111111] md:text-[28px]">
+                    <h1 className="mt-1 text-[21px] font-semibold leading-tight tracking-tight text-[#111111] sm:mt-1.5 sm:text-[24px] md:text-[28px]">
                         Perlengkapan, Pakan, dan Obat Berlabel Dokter
                     </h1>
-                    <p className="mt-2.5 max-w-md text-[14px] leading-relaxed text-[#595959] md:text-[15px]">
+                    <p className="mt-2 max-w-md text-[13px] leading-relaxed text-[#595959] sm:text-[14px] md:text-[15px]">
                         Pilih kebutuhan harian hewan peliharaan dalam satu katalog yang ringkas dan mudah disaring.
                     </p>
                 </div>
             </section>
 
-            <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <nav aria-label="Breadcrumb" className="text-[12px] text-[#595959]">
-                        <button
-                            type="button"
-                            onClick={onNavigateHome}
-                            className="hover:text-[#111111] hover:underline underline-offset-2"
-                        >
-                            Home
-                        </button>
-                        <span className="mx-1.5" aria-hidden="true">
-                            &gt;
-                        </span>
-                        <span className="font-medium text-[#111111]">Animora Collection</span>
-                    </nav>
-                    <h2 className="mt-1 text-[20px] font-semibold text-[#111111]">Animora Collection</h2>
+                    <h2 className="text-[20px] font-semibold text-[#111111]">Animora Collection</h2>
                 </div>
 
                 <button
@@ -270,7 +258,7 @@ export default function CatalogPage({
                             </button>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 lg:gap-6">
                             {filteredProducts.map((product) => {
                                 const isWishlisted = wishlistIds.includes(product.id);
                                 const isInCart = cartIds.includes(product.id);
@@ -281,7 +269,7 @@ export default function CatalogPage({
                                             type="button"
                                             onClick={() => onOpenProduct(product)}
                                             aria-label={`Lihat detail ${product.name}`}
-                                            className="aspect-square w-full overflow-hidden rounded-2xl bg-[#EAECEF] text-left"
+                                            className="aspect-square w-full overflow-hidden rounded-xl bg-[#EAECEF] text-left sm:rounded-2xl"
                                         >
                                             <ProductVisual
                                                 type={product.visual}
@@ -292,22 +280,21 @@ export default function CatalogPage({
                                         <button
                                             type="button"
                                             onClick={() => onOpenProduct(product)}
-                                            className="mt-3.5 text-left"
+                                            className="mt-2.5 text-left sm:mt-3.5"
                                         >
-                                            <h3 className="truncate text-[16px] font-semibold text-[#111111]">
+                                            <h3 className="truncate text-[13.5px] font-semibold text-[#111111] sm:text-[16px]">
                                                 {product.name}
                                             </h3>
+                                            <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#595959] sm:mt-1.5 sm:text-[13.5px]">
+                                                {product.description}
+                                            </p>
                                         </button>
 
-                                        <p className="mt-1.5 line-clamp-2 text-[13.5px] leading-relaxed text-[#595959]">
-                                            {product.description}
-                                        </p>
-
-                                        <div className="mt-3.5 flex items-center justify-between gap-2 pt-0.5">
+                                        <div className="mt-2.5 flex items-center justify-between gap-1 pt-0.5 sm:mt-3.5 sm:gap-2">
                                             <button
                                                 type="button"
                                                 onClick={() => onOpenProduct(product)}
-                                                className={`rounded-lg border px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+                                                className={`truncate rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
                                                     isInCart
                                                         ? 'border-[#111111] bg-[#111111] text-white'
                                                         : 'border-[#E5E5E5] bg-white text-[#111111] group-hover:border-[#111111] group-hover:bg-[#111111] group-hover:text-white'
@@ -316,32 +303,32 @@ export default function CatalogPage({
                                                 {formatRupiah(product.price)}
                                             </button>
 
-                                            <div className="flex items-center gap-1.5">
+                                            <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
                                                 <button
                                                     type="button"
                                                     onClick={() => onToggleWishlist(product.id)}
                                                     aria-label={`${isWishlisted ? 'Hapus dari' : 'Simpan ke'} wishlist: ${product.name}`}
                                                     aria-pressed={isWishlisted}
-                                                    className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+                                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors sm:h-9 sm:w-9 ${
                                                         isWishlisted
                                                             ? 'text-[#DC2626]'
                                                             : 'text-[#595959] hover:bg-[#F5F5F5] hover:text-[#111111]'
                                                     }`}
                                                 >
-                                                    <HeartIcon filled={isWishlisted} className="h-[18px] w-[18px]" />
+                                                    <HeartIcon filled={isWishlisted} className="h-[15px] w-[15px] sm:h-[18px] sm:w-[18px]" />
                                                 </button>
 
                                                 <button
                                                     type="button"
-                                                    onClick={() => onAddToCart(product)}
+                                                    onClick={(e) => onAddToCart(product, e)}
                                                     aria-label={`Tambah ${product.name} ke keranjang`}
-                                                    className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+                                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors sm:h-9 sm:w-9 ${
                                                         isInCart
                                                             ? 'bg-[#111111] text-white'
                                                             : 'text-[#595959] hover:bg-[#111111] hover:text-white'
                                                     }`}
                                                 >
-                                                    <BagIcon className="h-[17px] w-[17px]" />
+                                                    <BagIcon className="h-[15px] w-[15px] sm:h-[17px] sm:w-[17px]" />
                                                 </button>
                                             </div>
                                         </div>

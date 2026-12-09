@@ -6,15 +6,12 @@ import {
     ArrowUpIcon,
     CameraIcon,
     ChatIcon,
-    ChevronDownIcon,
     CloseIcon,
-    GridIcon,
     HistoryIcon,
-    HomeIcon,
     MedicalCrossIcon,
     PaperclipIcon,
+    PlusIcon,
     SidebarToggleIcon,
-    UserIcon,
 } from './Icons';
 import { ProductVisual } from './ProductVisuals';
 
@@ -80,7 +77,6 @@ export default function MoraAiPage({
     onConsultExpert,
 }) {
     const [sidebarOpen, setSidebarOpen] = useState(true);
-    const [toolsExpanded, setToolsExpanded] = useState(true);
     const [petType, setPetType] = useState(initialPreset?.petType || 'Kucing');
     const [promptText, setPromptText] = useState('');
     const [attachedImage, setAttachedImage] = useState(null); // { url, name }
@@ -287,178 +283,80 @@ export default function MoraAiPage({
 
     return (
         <div className="flex min-h-[100dvh] w-full bg-[#FAF9F8] text-[#111111]">
-            {/* Collapsible Left Sidebar (SETO reference layout) */}
+            {/* Collapsible Left Sidebar: only Obrolan Baru + Riwayat */}
             {sidebarOpen && (
                 <aside
                     aria-label="Sidebar Mora AI"
-                    className="fixed inset-y-0 left-0 z-30 flex w-[256px] shrink-0 flex-col justify-between border-r border-[#EAEAEA] bg-[#FFFFFF] p-4 lg:static"
+                    className="fixed inset-y-0 left-0 z-30 flex w-[256px] shrink-0 flex-col border-r border-[#EAEAEA] bg-[#FFFFFF] p-4 lg:static"
                 >
-                    <div className="space-y-5 overflow-y-auto">
-                        {/* Sidebar Top Brand + Close button */}
-                        <div className="flex items-center justify-between px-1 pt-1">
-                            <button
-                                type="button"
-                                onClick={handleNewScan}
-                                className="flex items-center gap-2.5 text-left"
-                            >
-                                <img
-                                    src="/images/mora-ai-icon.png"
-                                    alt="Logo Mora AI"
-                                    className="h-8 w-8 rounded-full object-contain mix-blend-multiply"
-                                />
-                                <span className="text-[16px] font-bold tracking-tight text-[#111111]">Mora AI</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setSidebarOpen(false)}
-                                aria-label="Tutup sidebar Mora AI"
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
-                            >
-                                <SidebarToggleIcon className="h-4 w-4" />
-                            </button>
-                        </div>
-
-                        {/* Main Navigation Items */}
-                        <nav aria-label="Navigasi Mora AI" className="space-y-1">
-                            <button
-                                type="button"
-                                onClick={handleNewScan}
-                                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors ${
-                                    messages.length === 0
-                                        ? 'bg-[#F5F5F5] font-semibold text-[#111111]'
-                                        : 'font-medium text-[#595959] hover:bg-[#F5F5F5] hover:text-[#111111]'
-                                }`}
-                            >
-                                <HomeIcon className="h-4 w-4 shrink-0" />
-                                <span>Scan Baru</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => onNavigatePath('/')}
-                                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
-                            >
-                                <ArrowLeftIcon className="h-4 w-4 shrink-0" />
-                                <span>Beranda Animora</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => onNavigatePath('/katalog')}
-                                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
-                            >
-                                <GridIcon className="h-4 w-4 shrink-0" />
-                                <span>Katalog Produk</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => onNavigatePath('/edukasi')}
-                                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
-                            >
-                                <HistoryIcon className="h-4 w-4 shrink-0" />
-                                <span>Artikel &amp; Edukasi</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => onSelectCategoryAndGo('Obat Dokter')}
-                                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
-                            >
-                                <MedicalCrossIcon className="h-4 w-4 shrink-0" />
-                                <span>Obat Label Dokter</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => onConsultExpert(experts[0], 'chat', '')}
-                                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
-                            >
-                                <ChatIcon className="h-4 w-4 shrink-0" />
-                                <span>Konsultasi Pakar</span>
-                            </button>
-                        </nav>
-
-                        {/* Collapsible AI Tools & Scan History section */}
-                        <div className="border-t border-[#F0F0F0] pt-4">
-                            <button
-                                type="button"
-                                onClick={() => setToolsExpanded((prev) => !prev)}
-                                aria-expanded={toolsExpanded}
-                                className="flex w-full items-center justify-between px-2 py-1 text-[12px] font-semibold text-[#111111]"
-                            >
-                                <span>Alat &amp; Riwayat Scan</span>
-                                <ChevronDownIcon
-                                    className={`h-3.5 w-3.5 text-[#595959] transition-transform ${
-                                        toolsExpanded ? 'rotate-180' : ''
-                                    }`}
-                                />
-                            </button>
-
-                            {toolsExpanded && (
-                                <div className="mt-2 space-y-1">
-                                    <button
-                                        type="button"
-                                        onClick={handleOpenCamera}
-                                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12px] font-medium text-[#111111] hover:bg-[#F5F5F5]"
-                                    >
-                                        <CameraIcon className="h-4 w-4 shrink-0" />
-                                        <span>Kamera Cepat</span>
-                                    </button>
-
-                                    {historyList.map((item) => (
-                                        <button
-                                            key={item.id}
-                                            type="button"
-                                            onClick={() => {
-                                                const found =
-                                                    AI_SCAN_PRESETS.find((p) => p.id === item.presetId) ||
-                                                    AI_SCAN_PRESETS[0];
-                                                runAnalysis({
-                                                    presetId: found.id,
-                                                    pet: found.petType,
-                                                    text: found.notes,
-                                                    imageUrl: '',
-                                                });
-                                            }}
-                                            className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[12px] text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
-                                        >
-                                            <span className="flex min-w-0 items-center gap-2">
-                                                <HistoryIcon className="h-3.5 w-3.5 shrink-0" />
-                                                <span className="truncate">{item.label}</span>
-                                            </span>
-                                            <span className="shrink-0 text-[10px] text-[#737373]">{item.time}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Bottom User / Back Card matching SETO reference */}
-                    <div className="mt-4 space-y-2.5 rounded-2xl bg-[#EAECEF] p-3">
-                        <div className="flex items-center gap-2.5">
-                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]">
-                                <UserIcon className="h-4 w-4" />
-                            </span>
-                            <div className="min-w-0">
-                                <p className="truncate text-[12px] font-semibold text-[#111111]">
-                                    {currentUser ? currentUser.name : 'Pemilik Hewan'}
-                                </p>
-                                <p className="truncate text-[11px] text-[#595959]">
-                                    {currentUser ? currentUser.roleLabel : 'Mode Tamu Animora'}
-                                </p>
-                            </div>
-                        </div>
+                    {/* Sidebar Top Brand + Close button */}
+                    <div className="flex items-center justify-between px-1 pt-1">
                         <button
                             type="button"
-                            onClick={onBackHome}
-                            className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111111] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
+                            onClick={handleNewScan}
+                            className="flex items-center gap-2.5 text-left"
                         >
-                            <ArrowLeftIcon className="h-3.5 w-3.5" />
-                            <span>Kembali ke Animora</span>
+                            <img
+                                src="/images/mora-ai-icon.png"
+                                alt="Logo Mora AI"
+                                className="h-8 w-8 rounded-full object-contain mix-blend-multiply"
+                            />
+                            <span className="text-[16px] font-bold tracking-tight text-[#111111]">Mora AI</span>
                         </button>
+
+                        <button
+                            type="button"
+                            onClick={() => setSidebarOpen(false)}
+                            aria-label="Tutup sidebar Mora AI"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
+                        >
+                            <SidebarToggleIcon className="h-4 w-4" />
+                        </button>
+                    </div>
+
+                    {/* Obrolan Baru CTA */}
+                    <div className="mt-5">
+                        <button
+                            type="button"
+                            onClick={handleNewScan}
+                            className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] px-3.5 text-left text-[13px] font-semibold text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
+                        >
+                            <PlusIcon className="h-4 w-4 shrink-0" />
+                            <span>Obrolan Baru</span>
+                        </button>
+                    </div>
+
+                    {/* Riwayat Obrolan & Scan */}
+                    <div className="mt-6 flex-1 overflow-y-auto">
+                        <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                            Riwayat
+                        </p>
+                        <div className="mt-2 space-y-1">
+                            {historyList.map((item) => (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => {
+                                        const found =
+                                            AI_SCAN_PRESETS.find((p) => p.id === item.presetId) ||
+                                            AI_SCAN_PRESETS[0];
+                                        runAnalysis({
+                                            presetId: found.id,
+                                            pet: found.petType,
+                                            text: found.notes,
+                                            imageUrl: '',
+                                        });
+                                    }}
+                                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[12.5px] text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
+                                >
+                                    <span className="flex min-w-0 items-center gap-2.5">
+                                        <HistoryIcon className="h-3.5 w-3.5 shrink-0" />
+                                        <span className="truncate font-medium">{item.label}</span>
+                                    </span>
+                                    <span className="shrink-0 text-[10px] text-[#737373]">{item.time}</span>
+                                </button>
+                            ))}
+                        </div>
                     </div>
                 </aside>
             )}
@@ -547,22 +445,20 @@ export default function MoraAiPage({
                                 </button>
                             </div>
 
-                            {/* 3-Column Quick Templates matching SETO 3-column card grid */}
+                            {/* 3-Column Quick Templates with aligned icons, headings & descriptions */}
                             <div className="mt-8 grid w-full max-w-3xl grid-cols-1 gap-4 text-left md:grid-cols-3">
                                 {MORA_TEMPLATES.map((tpl) => (
                                     <button
                                         key={tpl.id}
                                         type="button"
                                         onClick={() => handleTemplateClick(tpl)}
-                                        className="flex flex-col justify-between rounded-2xl border border-[#EAEAEA] bg-white p-5 transition-colors hover:border-[#111111]"
+                                        className="flex h-full flex-col items-start justify-start rounded-2xl border border-[#EAEAEA] bg-white p-5 text-left transition-colors hover:border-[#111111]"
                                     >
                                         <TemplateBadgeIcon type={tpl.iconType} />
-                                        <div className="mt-5">
-                                            <h2 className="text-[14px] font-semibold text-[#111111]">{tpl.title}</h2>
-                                            <p className="mt-1 text-[12px] leading-relaxed text-[#595959]">
-                                                {tpl.description}
-                                            </p>
-                                        </div>
+                                        <h2 className="mt-4 text-[14px] font-semibold text-[#111111]">{tpl.title}</h2>
+                                        <p className="mt-1.5 text-[12px] leading-relaxed text-[#595959]">
+                                            {tpl.description}
+                                        </p>
                                     </button>
                                 ))}
                             </div>
@@ -665,7 +561,7 @@ export default function MoraAiPage({
                                                         </div>
                                                         <button
                                                             type="button"
-                                                            onClick={() => onAddToCart(prod)}
+                                                            onClick={(e) => onAddToCart(prod, e)}
                                                             className="shrink-0 rounded-full bg-[#111111] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#2B2B2B]"
                                                         >
                                                             Tambah
@@ -835,24 +731,26 @@ export default function MoraAiPage({
                             className="sr-only"
                         />
 
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#F2F2F2] pt-2.5">
-                            <div className="flex flex-wrap items-center gap-2">
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#F2F2F2] pt-2.5">
+                            <div className="flex items-center gap-1.5">
                                 <button
                                     type="button"
                                     onClick={() => fileInputRef.current?.click()}
-                                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#F5F5F5] px-3.5 py-1.5 text-[12px] font-medium text-[#111111] transition-colors hover:bg-[#EAECEF]"
+                                    title="Lampirkan foto"
+                                    aria-label="Lampirkan foto hewan"
+                                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F5] text-[#111111] transition-colors hover:bg-[#EAECEF]"
                                 >
-                                    <PaperclipIcon className="h-3.5 w-3.5" />
-                                    <span>Lampirkan</span>
+                                    <PaperclipIcon className="h-4 w-4" />
                                 </button>
 
                                 <button
                                     type="button"
                                     onClick={handleOpenCamera}
-                                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#F5F5F5] px-3.5 py-1.5 text-[12px] font-medium text-[#111111] transition-colors hover:bg-[#EAECEF]"
+                                    title="Kamera cepat"
+                                    aria-label="Analisis lewat kamera"
+                                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F5] text-[#111111] transition-colors hover:bg-[#EAECEF]"
                                 >
-                                    <CameraIcon className="h-3.5 w-3.5" />
-                                    <span>Kamera</span>
+                                    <CameraIcon className="h-4 w-4" />
                                 </button>
 
                                 <label htmlFor="mora-pet-select" className="sr-only">
@@ -862,7 +760,7 @@ export default function MoraAiPage({
                                     id="mora-pet-select"
                                     value={petType}
                                     onChange={(e) => setPetType(e.target.value)}
-                                    className="min-h-[34px] cursor-pointer rounded-full bg-[#F5F5F5] px-3.5 py-1.5 text-[12px] font-medium text-[#111111] hover:bg-[#EAECEF]"
+                                    className="h-9 cursor-pointer rounded-full bg-[#F5F5F5] px-3 text-[12px] font-medium text-[#111111] hover:bg-[#EAECEF]"
                                 >
                                     <option value="Kucing">Kucing</option>
                                     <option value="Anjing">Anjing</option>
@@ -876,7 +774,7 @@ export default function MoraAiPage({
                                 type="submit"
                                 disabled={!promptText.trim() && !attachedImage}
                                 aria-label="Kirim ke Mora AI"
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#111111] text-white transition-colors hover:bg-[#2B2B2B] disabled:opacity-40"
+                                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white transition-colors hover:bg-[#2B2B2B] disabled:opacity-40"
                             >
                                 <ArrowUpIcon className="h-4 w-4" />
                             </button>

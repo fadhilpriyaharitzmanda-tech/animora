@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { AI_SCAN_PRESETS, HOME_FAQS, formatRupiah } from '../data/animoraData';
-import { CameraIcon, ChatIcon, ChevronDownIcon, HeartIcon, MedicalCrossIcon } from './Icons';
+import {
+    CameraIcon,
+    ChatIcon,
+    CloseIcon,
+    HeartIcon,
+    MedicalCrossIcon,
+    PlusIcon,
+} from './Icons';
 import { HeroSceneVisual, ProductVisual } from './ProductVisuals';
 
 export default function HomePage({
@@ -30,10 +37,10 @@ export default function HomePage({
     const medicineProducts = products.filter((p) => p.isMedicine);
 
     return (
-        <main className="mx-auto w-full max-w-[1280px] px-6 pb-20 sm:px-8 lg:px-12">
-            {/* Hero Section filling the initial desktop viewport cleanly so the next section stays below the fold */}
-            <section className="grid grid-cols-1 items-center gap-8 pt-2 pb-12 lg:min-h-[calc(100dvh-105px)] lg:grid-cols-12 lg:gap-12 lg:py-6">
-                <div className="lg:col-span-5">
+        <main className="mx-auto w-full max-w-[1280px] px-4 pb-24 sm:px-8 lg:px-12 md:pb-20">
+            {/* Hero Section: full-bleed top visual banner on mobile; 2-column 1-viewport layout on desktop */}
+            <section className="grid grid-cols-1 items-center gap-6 pt-0 pb-10 lg:min-h-[calc(100dvh-105px)] lg:grid-cols-12 lg:gap-12 lg:py-6">
+                <div className="order-2 lg:order-1 lg:col-span-5">
                     <h1 className="text-[clamp(2.25rem,1.6rem+2.3vw,3.5rem)] font-semibold leading-[1.08] tracking-tight text-[#111111]">
                         Temukan Kebutuhan Terbaik Peliharaan.
                     </h1>
@@ -96,16 +103,16 @@ export default function HomePage({
                     </div>
                 </div>
 
-                <div className="lg:col-span-7">
-                    <div className="aspect-[4/3.2] w-full overflow-hidden rounded-2xl bg-[#EAECEF] lg:aspect-auto lg:h-[min(calc(100dvh-165px),680px)] lg:min-h-[500px]">
+                <div className="order-1 -mx-4 sm:mx-0 lg:order-2 lg:col-span-7">
+                    <div className="aspect-[16/10] w-full overflow-hidden rounded-none bg-[#EAECEF] sm:aspect-[4/3] sm:rounded-2xl lg:aspect-auto lg:h-[min(calc(100dvh-165px),680px)] lg:min-h-[500px]">
                         <HeroSceneVisual className="h-full w-full object-cover" />
                     </div>
                 </div>
             </section>
 
-            {/* 3-Card Showcase Strip (cleanly below the fold on initial desktop load) */}
-            <section aria-label="Sorotan kategori dan AI Scan" className="grid grid-cols-1 gap-6 pt-6 pb-2 md:grid-cols-12 lg:pt-10">
-                <article className="md:col-span-3">
+            {/* 3-Card Showcase Strip (2 cards per row on mobile) */}
+            <section aria-label="Sorotan kategori dan AI Scan" className="grid grid-cols-2 gap-3 pt-4 pb-2 sm:gap-6 md:grid-cols-12 lg:pt-10">
+                <article className="col-span-1 md:col-span-3">
                     <div className="group relative aspect-square w-full overflow-hidden rounded-2xl bg-[#EAECEF]">
                         <button
                             type="button"
@@ -126,13 +133,13 @@ export default function HomePage({
                             <HeartIcon filled={wishlistIds.includes('prod-1')} className="h-4 w-4" />
                         </button>
                     </div>
-                    <div className="mt-3 flex items-baseline justify-between gap-2">
-                        <h2 className="text-[14px] font-semibold text-[#111111]">Makanan &amp; Nutrisi</h2>
-                        <span className="text-[12px] text-[#595959]">Kucing, Anjing</span>
+                    <div className="mt-2.5 flex flex-col gap-0.5 sm:mt-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
+                        <h2 className="text-[13.5px] font-semibold text-[#111111] sm:text-[14px]">Makanan &amp; Nutrisi</h2>
+                        <span className="text-[11.5px] text-[#595959] sm:text-[12px]">Kucing, Anjing</span>
                     </div>
                 </article>
 
-                <article className="md:col-span-3">
+                <article className="col-span-1 md:col-span-3">
                     <div className="group relative aspect-square w-full overflow-hidden rounded-2xl bg-[#EAECEF]">
                         <button
                             type="button"
@@ -153,13 +160,13 @@ export default function HomePage({
                             <HeartIcon filled={wishlistIds.includes('prod-3')} className="h-4 w-4" />
                         </button>
                     </div>
-                    <div className="mt-3 flex items-baseline justify-between gap-2">
-                        <h2 className="text-[14px] font-semibold text-[#111111]">Perlengkapan Harian</h2>
-                        <span className="text-[12px] text-[#595959]">Kasur, Mangkuk</span>
+                    <div className="mt-2.5 flex flex-col gap-0.5 sm:mt-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
+                        <h2 className="text-[13.5px] font-semibold text-[#111111] sm:text-[14px]">Perlengkapan Harian</h2>
+                        <span className="text-[11.5px] text-[#595959] sm:text-[12px]">Kasur, Mangkuk</span>
                     </div>
                 </article>
 
-                <article className="flex flex-col justify-between gap-6 rounded-2xl border border-[#E5E5E5] bg-white p-6 sm:flex-row sm:items-center md:col-span-6">
+                <article className="col-span-2 flex flex-col justify-between gap-4 rounded-2xl border border-[#E5E5E5] bg-white p-4 sm:flex-row sm:items-center sm:p-6 md:col-span-6">
                     <div className="flex flex-1 flex-col justify-between gap-4">
                         <div>
                             <p className="text-[12px] font-medium uppercase tracking-wider text-[#595959]">
@@ -229,53 +236,59 @@ export default function HomePage({
                     })}
                 </div>
 
-                <div className="mt-6 space-y-4">
+                <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-1">
                     {(activeTab === 'featured' ? featuredProducts : activeTab === 'medicine' ? medicineProducts : []).map(
                         (item) => (
                             <article
                                 key={item.id}
-                                className="grid grid-cols-1 items-center gap-6 rounded-2xl border border-[#E5E5E5] bg-white p-5 md:grid-cols-[210px_1fr_210px_220px] md:p-6"
+                                className="grid grid-cols-1 items-center gap-3 rounded-2xl border border-[#E5E5E5] bg-white p-3 sm:p-5 md:grid-cols-[210px_1fr_210px_220px] md:gap-6 md:p-6"
                             >
                                 <button
                                     type="button"
                                     onClick={() => onOpenProduct(item)}
-                                    className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#EAECEF]"
+                                    className="aspect-square w-full overflow-hidden rounded-xl bg-[#EAECEF] md:aspect-[4/3]"
                                     aria-label={`Lihat detail ${item.name}`}
                                 >
                                     <ProductVisual type={item.visual} className="h-full w-full" />
                                 </button>
 
-                                <div>
-                                    <p className="text-[12px] font-medium uppercase tracking-wider text-[#595959]">
+                                <button
+                                    type="button"
+                                    onClick={() => onOpenProduct(item)}
+                                    className="min-w-0 text-left"
+                                >
+                                    <p className="text-[10.5px] font-medium uppercase tracking-wider text-[#595959] sm:text-[12px]">
                                         {item.category}
                                     </p>
-                                    <h3 className="mt-1 text-[17px] font-semibold text-[#111111]">{item.name}</h3>
-                                    <p className="mt-2 line-clamp-2 text-[14px] leading-relaxed text-[#595959]">
+                                    <h3 className="mt-0.5 truncate text-[13.5px] font-semibold text-[#111111] sm:mt-1 sm:text-[17px]">{item.name}</h3>
+                                    <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#595959] sm:mt-2 sm:text-[14px]">
                                         {item.description}
                                     </p>
-                                    <button
-                                        type="button"
-                                        onClick={() => onOpenProduct(item)}
-                                        className="mt-3 text-[13px] font-semibold text-[#111111] hover:underline underline-offset-4"
-                                    >
+                                    <span className="mt-2 hidden text-[13px] font-semibold text-[#111111] hover:underline underline-offset-4 md:inline-block">
                                         Lihat Spesifikasi
-                                    </button>
-                                </div>
+                                    </span>
+                                </button>
 
-                                <div className="border-t border-[#F0F0F0] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
-                                    <p className="text-[19px] font-semibold text-[#111111]">
+                                <button
+                                    type="button"
+                                    onClick={() => onOpenProduct(item)}
+                                    className="border-t border-[#F0F0F0] pt-2 text-left md:cursor-default md:border-t-0 md:border-l md:pt-0 md:pl-6"
+                                >
+                                    <p className="text-[14px] font-semibold text-[#111111] sm:text-[19px]">
                                         {formatRupiah(item.price)}
                                     </p>
-                                    <p className="text-[12px] text-[#595959]">{item.sellerName}</p>
-                                    <dl className="mt-3 space-y-1.5 text-[12px]">
+                                    <p className="mt-0.5 hidden text-[12px] text-[#595959] md:block">
+                                        {item.sellerName}
+                                    </p>
+                                    <dl className="mt-3 hidden space-y-1.5 text-[12px] md:block">
                                         <div className="flex justify-between gap-2">
                                             <dt className="text-[#595959]">Hewan</dt>
                                             <dd className="font-medium text-[#111111]">{item.petType}</dd>
                                         </div>
                                         <div className="flex justify-between gap-2">
-                                            <dt className="text-[#595959]">Tipe Toko</dt>
+                                            <dt className="text-[#595959]">Kategori</dt>
                                             <dd className="font-medium text-[#111111]">
-                                                {item.isMedicine ? 'Apotek Terverifikasi' : 'Penjual Resmi'}
+                                                {item.isMedicine ? 'Obat Dokter' : item.category}
                                             </dd>
                                         </div>
                                         <div className="flex justify-between gap-2">
@@ -283,9 +296,9 @@ export default function HomePage({
                                             <dd className="font-medium text-[#111111]">{item.stock} unit</dd>
                                         </div>
                                     </dl>
-                                </div>
+                                </button>
 
-                                <div className="flex flex-col justify-between gap-3 md:border-l md:border-[#F0F0F0] md:pl-6">
+                                <div className="hidden flex-col justify-between gap-3 md:flex md:border-l md:border-[#F0F0F0] md:pl-6">
                                     <div className="space-y-2 text-[13px] text-[#595959]">
                                         <div className="flex items-start gap-2">
                                             <MedicalCrossIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#111111]" />
@@ -298,7 +311,7 @@ export default function HomePage({
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={() => onAddToCart(item)}
+                                        onClick={(e) => onAddToCart(item, e)}
                                         className="min-h-[44px] w-full rounded-full bg-[#111111] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
                                     >
                                         Tambah ke Keranjang
@@ -315,24 +328,24 @@ export default function HomePage({
                             return (
                                 <article
                                     key={preset.id}
-                                    className="grid grid-cols-1 items-center gap-6 rounded-2xl border border-[#E5E5E5] bg-white p-5 md:grid-cols-[210px_1fr_210px_220px] md:p-6"
+                                    className="grid grid-cols-1 items-center gap-3 rounded-2xl border border-[#E5E5E5] bg-white p-3 sm:p-5 md:grid-cols-[210px_1fr_210px_220px] md:gap-6 md:p-6"
                                 >
-                                    <div className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#EAECEF]">
+                                    <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#EAECEF] md:aspect-[4/3]">
                                         <ProductVisual type={firstProd.visual} className="h-full w-full" />
                                     </div>
-                                    <div>
-                                        <p className="text-[12px] font-medium uppercase tracking-wider text-[#595959]">
-                                            CONTOH KASUS AI SCAN
+                                    <div className="min-w-0">
+                                        <p className="text-[10.5px] font-medium uppercase tracking-wider text-[#595959] sm:text-[12px]">
+                                            AI SCAN
                                         </p>
-                                        <h3 className="mt-1 text-[17px] font-semibold text-[#111111]">{preset.label}</h3>
-                                        <p className="mt-2 line-clamp-2 text-[14px] leading-relaxed text-[#595959]">
+                                        <h3 className="mt-0.5 line-clamp-1 text-[13.5px] font-semibold text-[#111111] sm:mt-1 sm:text-[17px]">{preset.label}</h3>
+                                        <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#595959] sm:mt-2 sm:text-[14px]">
                                             {preset.summary}
                                         </p>
                                     </div>
-                                    <div className="border-t border-[#F0F0F0] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
-                                        <p className="text-[15px] font-semibold text-[#111111]">{preset.urgency}</p>
-                                        <p className="mt-1 text-[12px] text-[#595959]">Target: {preset.petType}</p>
-                                        <p className="mt-2 text-[12px] text-[#595959]">
+                                    <div className="border-t border-[#F0F0F0] pt-2 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+                                        <p className="text-[12px] font-semibold text-[#111111] sm:text-[15px]">{preset.urgency}</p>
+                                        <p className="mt-0.5 text-[11px] text-[#595959] sm:text-[12px]">Target: {preset.petType}</p>
+                                        <p className="mt-1 hidden text-[12px] text-[#595959] md:block">
                                             Rekomendasi: {preset.recommendedProductIds.length} produk terkait
                                         </p>
                                     </div>
@@ -340,9 +353,9 @@ export default function HomePage({
                                         <button
                                             type="button"
                                             onClick={() => onOpenAiScan(preset)}
-                                            className="min-h-[44px] w-full rounded-full bg-[#111111] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
+                                            className="min-h-[38px] w-full rounded-full bg-[#111111] px-3 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2B2B2B] sm:min-h-[44px] sm:px-4 sm:py-2 sm:text-[13px]"
                                         >
-                                            Simulasikan Scan Ini
+                                            Coba Scan
                                         </button>
                                     </div>
                                 </article>
@@ -351,55 +364,55 @@ export default function HomePage({
 
                     {activeTab === 'experts' && (
                         <>
-                            {experts.slice(0, 3).map((expert) => (
+                            {experts.slice(0, 4).map((expert) => (
                                 <article
                                     key={expert.id}
-                                    className="grid grid-cols-1 items-center gap-6 rounded-2xl border border-[#E5E5E5] bg-white p-5 md:grid-cols-[210px_1fr_210px_220px] md:p-6"
+                                    className="grid grid-cols-1 items-center gap-3 rounded-2xl border border-[#E5E5E5] bg-white p-3 sm:p-5 md:grid-cols-[210px_1fr_210px_220px] md:gap-6 md:p-6"
                                 >
-                                    <div className="flex aspect-[4/3] w-full items-center justify-center rounded-xl bg-[#EAECEF] text-[24px] font-semibold text-[#111111]">
+                                    <div className="flex aspect-square w-full items-center justify-center rounded-xl bg-[#EAECEF] text-[20px] font-semibold text-[#111111] sm:text-[24px] md:aspect-[4/3]">
                                         {expert.name
                                             .split(' ')
                                             .slice(0, 2)
                                             .map((w) => w[0])
                                             .join('')}
                                     </div>
-                                    <div>
-                                        <p className="text-[12px] font-medium uppercase tracking-wider text-[#595959]">
-                                            {expert.specialty}
+                                    <div className="min-w-0">
+                                        <p className="truncate text-[10.5px] font-medium uppercase tracking-wider text-[#595959] sm:text-[12px]">
+                                            {expert.petFocus}
                                         </p>
-                                        <h3 className="mt-1 text-[17px] font-semibold text-[#111111]">{expert.name}</h3>
-                                        <p className="mt-2 line-clamp-2 text-[14px] leading-relaxed text-[#595959]">
+                                        <h3 className="mt-0.5 truncate text-[13.5px] font-semibold text-[#111111] sm:mt-1 sm:text-[17px]">{expert.name}</h3>
+                                        <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#595959] sm:mt-2 sm:text-[14px]">
                                             {expert.bio}
                                         </p>
                                     </div>
-                                    <div className="border-t border-[#F0F0F0] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
-                                        <p className="text-[19px] font-semibold text-[#111111]">
+                                    <div className="border-t border-[#F0F0F0] pt-2 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+                                        <p className="text-[13.5px] font-semibold text-[#111111] sm:text-[19px]">
                                             {formatRupiah(expert.chatRate)}
-                                            <span className="text-[13px] font-normal text-[#595959]">/sesi</span>
+                                            <span className="text-[11px] font-normal text-[#595959] sm:text-[13px]">/sesi</span>
                                         </p>
-                                        <p className="mt-1 text-[12px] text-[#595959]">Hire: {formatRupiah(expert.hireRate)}</p>
-                                        <p className="mt-2 text-[12px] text-[#595959]">{expert.schedule}</p>
+                                        <p className="mt-0.5 text-[11px] text-[#595959] sm:text-[12px]">Hire: {formatRupiah(expert.hireRate)}</p>
+                                        <p className="mt-2 hidden text-[12px] text-[#595959] md:block">{expert.schedule}</p>
                                     </div>
-                                    <div className="flex flex-col gap-2.5 md:border-l md:border-[#F0F0F0] md:pl-6">
+                                    <div className="flex flex-col gap-2 md:border-l md:border-[#F0F0F0] md:pl-6">
                                         <button
                                             type="button"
                                             onClick={() => onOpenExpert(expert, 'chat')}
-                                            className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
+                                            className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111111] px-3 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2B2B2B] sm:min-h-[42px] sm:px-4 sm:text-[13px]"
                                         >
                                             <ChatIcon className="h-3.5 w-3.5" />
-                                            <span>Konsultasi Chat</span>
+                                            <span>Chat</span>
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => onOpenExpert(expert, 'hire')}
-                                            className="min-h-[40px] w-full rounded-full border border-[#E5E5E5] bg-white px-4 py-1.5 text-[13px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
+                                            className="min-h-[36px] w-full rounded-full border border-[#E5E5E5] bg-white px-3 py-1 text-[11.5px] font-medium text-[#111111] transition-colors hover:border-[#111111] sm:min-h-[40px] sm:px-4 sm:text-[13px]"
                                         >
                                             Hire Pakar
                                         </button>
                                     </div>
                                 </article>
                             ))}
-                            <div className="flex justify-center pt-2">
+                            <div className="col-span-2 flex justify-center pt-2 md:col-span-1">
                                 <button
                                     type="button"
                                     onClick={onNavigateExperts}
@@ -423,50 +436,68 @@ export default function HomePage({
                 </div>
             </section>
 
-            {/* Simple & Clean FAQ Section above Footer */}
+            {/* FAQ Section matching numbered pill accordion card reference */}
             <section id="faq" aria-label="Pertanyaan yang sering diajukan" className="pt-20">
-                <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-                    <div className="lg:col-span-4">
-                        <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-[#595959]">
-                            TANYA JAWAB
-                        </p>
-                        <h2 className="mt-1.5 text-[26px] font-semibold tracking-tight text-[#111111] md:text-[30px]">
-                            Pertanyaan Umum
-                        </h2>
-                        <p className="mt-3 text-[14px] leading-relaxed text-[#595959]">
-                            Informasi ringkas seputar penggunaan Mora AI, pembelian obat berlabel dokter, dan konsultasi ahli pakar di Animora.
-                        </p>
-                    </div>
+                <h2 className="text-center text-[28px] font-bold tracking-tight text-[#111111] sm:text-[36px]">
+                    Pertanyaan Umum
+                </h2>
 
-                    <div className="divide-y divide-[#E5E5E5] border-y border-[#E5E5E5] lg:col-span-8">
-                        {HOME_FAQS.map((item) => {
-                            const isOpen = openFaqId === item.id;
-                            return (
-                                <div key={item.id} className="py-4">
-                                    <button
-                                        type="button"
-                                        onClick={() => setOpenFaqId(isOpen ? '' : item.id)}
-                                        aria-expanded={isOpen}
-                                        className="flex w-full items-center justify-between gap-4 py-1 text-left"
-                                    >
-                                        <span className="text-[15px] font-semibold text-[#111111]">
+                <div className="mt-8 w-full space-y-3.5">
+                    {HOME_FAQS.map((item, idx) => {
+                        const isOpen = openFaqId === item.id;
+                        return (
+                            <article
+                                key={item.id}
+                                className={`rounded-2xl transition-all ${
+                                    isOpen
+                                        ? 'border border-[#D4D4D8] bg-white p-5 shadow-[0_8px_28px_rgba(17,17,17,0.06)]'
+                                        : 'border border-transparent bg-[#F5F5F5] px-5 py-4 hover:border-[#E5E5E5]'
+                                }`}
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() => setOpenFaqId(isOpen ? '' : item.id)}
+                                    aria-expanded={isOpen}
+                                    className="flex w-full items-center justify-between gap-3.5 text-left"
+                                >
+                                    <span className="flex min-w-0 items-center gap-3.5">
+                                        <span
+                                            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[12px] font-semibold ${
+                                                isOpen
+                                                    ? 'bg-[#F5F5F5] text-[#111111]'
+                                                    : 'bg-white text-[#111111] shadow-2xs'
+                                            }`}
+                                        >
+                                            {idx + 1}
+                                        </span>
+                                        <span className="text-[14px] font-semibold text-[#111111] sm:text-[15.5px]">
                                             {item.question}
                                         </span>
-                                        <ChevronDownIcon
-                                            className={`h-4 w-4 shrink-0 text-[#595959] transition-transform ${
-                                                isOpen ? 'rotate-180 text-[#111111]' : ''
-                                            }`}
-                                        />
-                                    </button>
-                                    {isOpen && (
-                                        <p className="mt-2.5 pr-6 text-[14px] leading-relaxed text-[#595959]">
-                                            {item.answer}
-                                        </p>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
+                                    </span>
+
+                                    <span
+                                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+                                            isOpen
+                                                ? 'border border-[#D4D4D8] bg-white text-[#111111]'
+                                                : 'bg-[#111111] text-white'
+                                        }`}
+                                    >
+                                        {isOpen ? (
+                                            <CloseIcon className="h-3.5 w-3.5" />
+                                        ) : (
+                                            <PlusIcon className="h-3.5 w-3.5" />
+                                        )}
+                                    </span>
+                                </button>
+
+                                {isOpen && (
+                                    <p className="mt-3 pl-[42px] pr-4 text-[13.5px] leading-relaxed text-[#595959] sm:text-[14px]">
+                                        {item.answer}
+                                    </p>
+                                )}
+                            </article>
+                        );
+                    })}
                 </div>
             </section>
         </main>

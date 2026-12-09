@@ -1,36 +1,60 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatRupiah } from '../data/animoraData';
 import {
     ArrowLeftIcon,
     BagIcon,
     BellIcon,
+    CalendarIcon,
+    ChartBarIcon,
+    CheckIcon,
     ChevronDownIcon,
+    ClockIcon,
     CloseIcon,
-    GridIcon,
-    HistoryIcon,
+    ContrastIcon,
+    FileTextIcon,
+    GlobeIcon,
+    HelpCircleIcon,
     HomeIcon,
+    ListChecksIcon,
+    LockIcon,
+    MenuIcon,
+    PlusIcon,
     SearchIcon,
+    SettingsIcon,
     UserIcon,
+    UsersIcon,
 } from './Icons';
 import { ProductVisual } from './ProductVisuals';
-import { BuyerAvatarTile, SellerBannerVisual } from './SellerDashboardVisuals';
 
-const WEEKLY_SALES = [
-    { label: 'Sen', value: 840000, orders: 4 },
-    { label: 'Sel', value: 1280000, orders: 6 },
-    { label: 'Rab', value: 1120000, orders: 5 },
-    { label: 'Kam', value: 1640000, orders: 7 },
-    { label: 'Jum', value: 1390000, orders: 6 },
-    { label: 'Sab', value: 1920000, orders: 9 },
-    { label: 'Min', value: 2240000, orders: 10 },
+const ACTIVITY_30_DAYS = [
+    { label: 'Des 1', dateLabel: 'Des 1, 2026', completed: 16, incoming: 11 },
+    { label: 'Des 3', dateLabel: 'Des 3, 2026', completed: 8, incoming: 13 },
+    { label: 'Des 5', dateLabel: 'Des 5, 2026', completed: 22, incoming: 15 },
+    { label: 'Des 7', dateLabel: 'Des 7, 2026', completed: 12, incoming: 10 },
+    { label: 'Des 9', dateLabel: 'Des 9, 2026', completed: 24, incoming: 16 },
+    { label: 'Des 10', dateLabel: 'Des 10, 2026', completed: 18, incoming: 12 },
+    { label: 'Des 12', dateLabel: 'Des 12, 2026', completed: 14, incoming: 10 },
+    { label: 'Des 13', dateLabel: 'Des 13, 2026', completed: 25, incoming: 17 },
+    { label: 'Des 15', dateLabel: 'Des 15, 2026', completed: 28, incoming: 18 },
+    { label: 'Des 17', dateLabel: 'Des 17, 2026', completed: 20, incoming: 14 },
+    { label: 'Des 19', dateLabel: 'Des 19, 2026', completed: 11, incoming: 12 },
+    { label: 'Des 20', dateLabel: 'Des 20, 2026', completed: 26, incoming: 16 },
+    { label: 'Des 22', dateLabel: 'Des 22, 2026', completed: 17, incoming: 13 },
+    { label: 'Des 24', dateLabel: 'Des 24, 2026', completed: 25, incoming: 14 },
+    { label: 'Des 25', dateLabel: 'Des 25, 2026', completed: 23, incoming: 12 },
+    { label: 'Des 27', dateLabel: 'Des 27, 2026', completed: 14, incoming: 11 },
+    { label: 'Des 29', dateLabel: 'Des 29, 2026', completed: 29, incoming: 15 },
+    { label: 'Des 31', dateLabel: 'Des 31, 2026', completed: 13, incoming: 16 },
 ];
 
-const MONTHLY_SALES = [
-    { label: 'Mgg 1', value: 4850000, orders: 22 },
-    { label: 'Mgg 2', value: 5620000, orders: 26 },
-    { label: 'Mgg 3', value: 5190000, orders: 24 },
-    { label: 'Mgg 4', value: 6940000, orders: 31 },
-    { label: 'Mgg 5', value: 7420000, orders: 34 },
+const ACTIVITY_7_DAYS = [
+    { label: 'Sen', dateLabel: 'Sen, 14 Des', completed: 18, incoming: 14 },
+    { label: 'Sel', dateLabel: 'Sel, 15 Des', completed: 28, incoming: 18 },
+    { label: 'Rab', dateLabel: 'Rab, 16 Des', completed: 21, incoming: 15 },
+    { label: 'Kam', dateLabel: 'Kam, 17 Des', completed: 24, incoming: 19 },
+    { label: 'Jum', dateLabel: 'Jum, 18 Des', completed: 26, incoming: 17 },
+    { label: 'Sab', dateLabel: 'Sab, 19 Des', completed: 31, incoming: 21 },
+    { label: 'Min', dateLabel: 'Min, 20 Des', completed: 23, incoming: 16 },
 ];
 
 const INITIAL_ORDERS = [
@@ -42,8 +66,10 @@ const INITIAL_ORDERS = [
         productName: 'NutriCare Indoor Kucing 2kg',
         qty: 2,
         total: 490000,
-        status: 'Menunggu Proses',
-        date: 'Hari ini, 14:20',
+        status: 'Baru',
+        date: 'Des 15, 14:20',
+        dueDay: 'Des 16',
+        dueWeekDay: 'Rab',
         tracking: '',
     },
     {
@@ -54,8 +80,24 @@ const INITIAL_ORDERS = [
         productName: 'Kasur Linen Bulat Minimalis',
         qty: 1,
         total: 399000,
-        status: 'Menunggu Proses',
-        date: 'Hari ini, 11:05',
+        status: 'Dikemas',
+        date: 'Des 15, 11:05',
+        dueDay: 'Des 17',
+        dueWeekDay: 'Kam',
+        tracking: '',
+    },
+    {
+        id: 'ORD-2403',
+        buyerName: 'Tari Ayu',
+        initials: 'TA',
+        petType: 'Burung',
+        productName: 'Mix Seed Kicau 800g',
+        qty: 3,
+        total: 255000,
+        status: 'Baru',
+        date: 'Des 14, 17:45',
+        dueDay: 'Des 18',
+        dueWeekDay: 'Jum',
         tracking: '',
     },
     {
@@ -67,7 +109,9 @@ const INITIAL_ORDERS = [
         qty: 1,
         total: 110000,
         status: 'Dikirim',
-        date: 'Kemarin',
+        date: 'Des 13',
+        dueDay: 'Des 19',
+        dueWeekDay: 'Sab',
         tracking: 'JNE-88341209',
     },
     {
@@ -79,94 +123,323 @@ const INITIAL_ORDERS = [
         qty: 1,
         total: 315000,
         status: 'Selesai',
-        date: '2 hari lalu',
+        date: 'Des 11',
+        dueDay: 'Des 12',
+        dueWeekDay: 'Kam',
         tracking: 'SICEPAT-441022',
+    },
+    {
+        id: 'ORD-2391',
+        buyerName: 'Andi Nugroho',
+        initials: 'AN',
+        petType: 'Anjing',
+        productName: 'Kalung Kulit Anjing Sage',
+        qty: 2,
+        total: 290000,
+        status: 'Selesai',
+        date: 'Des 09',
+        dueDay: 'Des 10',
+        dueWeekDay: 'Sel',
+        tracking: 'ANTERAJA-112948',
     },
 ];
 
-function SalesLineChart({ data }) {
-    const [activeIdx, setActiveIdx] = useState(Math.min(3, data.length - 1));
-    const safeIdx = Math.min(activeIdx, data.length - 1);
+const INITIAL_TIMELINES = [
+    {
+        id: 'tl-1',
+        category: 'Batch Pakan Kucing',
+        meta: '12 pesanan',
+        progress: 68,
+        taskLabel: 'Kirim paket batch pagi',
+        dateRange: 'Des 1 - Des 14',
+        startPct: 2,
+        widthPct: 38,
+        avatars: ['RK', 'SW'],
+    },
+    {
+        id: 'tl-2',
+        category: 'Perlengkapan Kandang',
+        meta: '8 pesanan',
+        progress: 45,
+        taskLabel: 'Packing kandang lipat',
+        dateRange: 'Des 8 - Des 24',
+        startPct: 26,
+        widthPct: 44,
+        avatars: ['DP'],
+    },
+    {
+        id: 'tl-3',
+        category: 'Restock Pasir & Snack',
+        meta: '6 SKU',
+        progress: 20,
+        taskLabel: 'Penerimaan gudang',
+        dateRange: 'Des 12 - Des 20',
+        startPct: 38,
+        widthPct: 28,
+        avatars: ['TA'],
+    },
+    {
+        id: 'tl-4',
+        category: 'Promo Akhir Tahun',
+        meta: '10 produk',
+        progress: 60,
+        taskLabel: 'Pengiriman paket bundling',
+        dateRange: 'Des 20 - Des 31',
+        startPct: 62,
+        widthPct: 35,
+        avatars: ['BS', 'AN'],
+    },
+];
 
-    const width = 620;
-    const height = 160;
-    const padX = 28;
-    const padY = 26;
-    const maxVal = Math.max(...data.map((d) => d.value), 1);
-    const minVal = Math.min(...data.map((d) => d.value)) * 0.72;
+const RECENT_ACTIVITIES = [
+    {
+        id: 'act-1',
+        initials: 'SW',
+        actor: 'Salsa Wijaya',
+        action: 'menerima pengiriman Sisir Grooming Kayu',
+        context: 'Pesanan ORD-2398 berstatus Dikirim',
+        timeAgo: '2 jam lalu',
+    },
+    {
+        id: 'act-2',
+        initials: 'RK',
+        actor: 'Rina Kusuma',
+        action: 'membuat pesanan baru NutriCare Indoor 2kg',
+        context: 'Menunggu pengemasan toko',
+        timeAgo: '4 jam lalu',
+    },
+];
 
-    const points = data.map((d, i) => {
-        const x = padX + (i * (width - padX * 2)) / Math.max(data.length - 1, 1);
-        const norm = (d.value - minVal) / Math.max(maxVal - minVal, 1);
-        const y = height - padY - norm * (height - padY * 2);
-        return { ...d, x, y };
+function KpiBarcodeStrip({ ratio = 0.72 }) {
+    const totalBars = 15;
+    const filledCount = Math.max(1, Math.min(totalBars, Math.round(totalBars * ratio)));
+    return (
+        <div className="flex items-end gap-[3px]" aria-hidden="true">
+            {Array.from({ length: totalBars }).map((_, i) => (
+                <span
+                    key={i}
+                    className={`w-[3px] rounded-full ${
+                        i < filledCount ? 'h-5 bg-[#404040]' : 'h-5 bg-[#E5E5E5]'
+                    }`}
+                />
+            ))}
+        </div>
+    );
+}
+
+function SalesActivityChart({ data }) {
+    const defaultIndex = data.length > 8 ? 8 : Math.min(1, data.length - 1);
+    const [selectedIndex, setSelectedIndex] = useState(defaultIndex);
+
+    useEffect(() => {
+        setSelectedIndex(data.length > 8 ? 8 : Math.min(1, data.length - 1));
+    }, [data]);
+
+    const safeIdx = Math.min(selectedIndex, data.length - 1);
+    const activeDatum = data[safeIdx] || data[0];
+
+    const chartWidth = 640;
+    const chartHeight = 175;
+    const padLeft = 30;
+    const padRight = 14;
+    const padTop = 18;
+    const padBottom = 26;
+    const plotW = chartWidth - padLeft - padRight;
+    const plotH = chartHeight - padTop - padBottom;
+    const maxY = 40;
+
+    const barSlot = plotW / data.length;
+    const barW = Math.min(20, Math.max(10, barSlot * 0.56));
+
+    const points = data.map((d, idx) => {
+        const cx = padLeft + barSlot * idx + barSlot / 2;
+        const cyCompleted = padTop + plotH - (d.completed / maxY) * plotH;
+        const cyIncoming = padTop + plotH - (d.incoming / maxY) * plotH;
+        return { ...d, idx, cx, cyCompleted, cyIncoming };
     });
 
-    // Smooth cubic path through points
-    const pathD = points.reduce((acc, pt, idx, arr) => {
-        if (idx === 0) return `M ${pt.x} ${pt.y}`;
+    const linePath = points.reduce((acc, pt, idx, arr) => {
+        if (idx === 0) return `M ${pt.cx} ${pt.cyIncoming}`;
         const prev = arr[idx - 1];
-        const midX = (prev.x + pt.x) / 2;
-        return `${acc} C ${midX} ${prev.y}, ${midX} ${pt.y}, ${pt.x} ${pt.y}`;
+        const midX = (prev.cx + pt.cx) / 2;
+        return `${acc} C ${midX} ${prev.cyIncoming}, ${midX} ${pt.cyIncoming}, ${pt.cx} ${pt.cyIncoming}`;
     }, '');
 
-    const activePoint = points[safeIdx] || points[0];
+    const activePt = points[safeIdx];
+    const tooltipLeftPct = activePt ? Math.min(Math.max((activePt.cx / chartWidth) * 100, 14), 82) : 50;
+
+    const tickValues = [0, 10, 20, 30, 40];
+    const labelEvery = data.length > 10 ? 3 : 1;
 
     return (
-        <div>
-            <div className="relative w-full">
-                <svg viewBox={`0 0 ${width} ${height + 24}`} className="h-44 w-full overflow-visible" role="img" aria-label="Grafik penjualan produk toko">
-                    {/* Subtle horizontal guide lines */}
-                    <line x1={padX} y1={padY} x2={width - padX} y2={padY} stroke="#F0F0F0" strokeDasharray="4 4" />
-                    <line x1={padX} y1={height / 2} x2={width - padX} y2={height / 2} stroke="#F0F0F0" strokeDasharray="4 4" />
-                    <line x1={padX} y1={height - padY} x2={width - padX} y2={height - padY} stroke="#F0F0F0" />
+        <div className="relative mt-4">
+            {/* Interactive Tooltip matching reference image */}
+            {activeDatum && (
+                <div
+                    className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-xl border border-[#EAEAEA] bg-white px-3.5 py-2.5 shadow-sm"
+                    style={{ left: `${tooltipLeftPct}%` }}
+                >
+                    <p className="text-[11px] font-semibold text-[#111111]">{activeDatum.dateLabel}</p>
+                    <div className="mt-1.5 space-y-1 text-[11px]">
+                        <div className="flex items-center justify-between gap-4">
+                            <span className="inline-flex items-center gap-1.5 text-[#595959]">
+                                <span className="h-2 w-2 rounded-full bg-[#111111]" />
+                                Selesai
+                            </span>
+                            <span className="font-semibold text-[#111111]">{activeDatum.completed}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                            <span className="inline-flex items-center gap-1.5 text-[#595959]">
+                                <span className="h-2 w-2 rounded-full bg-[#D4D4D8]" />
+                                Masuk
+                            </span>
+                            <span className="font-semibold text-[#111111]">{activeDatum.incoming}</span>
+                        </div>
+                    </div>
+                </div>
+            )}
 
-                    {/* Smooth curve */}
-                    <path d={pathD} fill="none" stroke="#1F2937" strokeWidth="2.4" strokeLinecap="round" />
+            <svg
+                viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                className="h-[195px] w-full overflow-visible"
+                role="img"
+                aria-label="Grafik batang dan garis aktivitas pesanan"
+            >
+                {/* Horizontal gridlines & Y ticks */}
+                {tickValues.map((val) => {
+                    const y = padTop + plotH - (val / maxY) * plotH;
+                    return (
+                        <g key={val}>
+                            <line
+                                x1={padLeft}
+                                y1={y}
+                                x2={chartWidth - padRight}
+                                y2={y}
+                                stroke="#F1F1F1"
+                                strokeDasharray={val === 0 ? undefined : '3 3'}
+                            />
+                            <text x={padLeft - 8} y={y + 3} textAnchor="end" fill="#737373" fontSize="10">
+                                {val}
+                            </text>
+                        </g>
+                    );
+                })}
 
-                    {/* Data points */}
-                    {points.map((pt, i) => {
-                        const isActive = i === safeIdx;
-                        return (
-                            <g key={pt.label}>
+                {/* Bars */}
+                {points.map((pt) => {
+                    const isSelected = pt.idx === safeIdx;
+                    const barHeight = Math.max(4, padTop + plotH - pt.cyCompleted);
+                    return (
+                        <g key={pt.label}>
+                            <rect
+                                x={pt.cx - barW / 2}
+                                y={pt.cyCompleted}
+                                width={barW}
+                                height={barHeight}
+                                rx={5}
+                                fill={isSelected ? '#18181B' : '#E5E7EB'}
+                                className="cursor-pointer transition-colors hover:fill-[#52525B]"
+                                onClick={() => setSelectedIndex(pt.idx)}
+                            />
+                            {(pt.idx % labelEvery === 0 || pt.idx === points.length - 1) && (
                                 <text
-                                    x={pt.x}
-                                    y={height + 14}
+                                    x={pt.cx}
+                                    y={chartHeight - 6}
                                     textAnchor="middle"
-                                    fill={isActive ? '#111111' : '#737373'}
-                                    fontSize="11"
-                                    fontWeight={isActive ? '600' : '400'}
+                                    fill={isSelected ? '#111111' : '#737373'}
+                                    fontSize="10"
+                                    fontWeight={isSelected ? '600' : '400'}
                                 >
                                     {pt.label}
                                 </text>
-                                <circle
-                                    cx={pt.x}
-                                    cy={pt.y}
-                                    r={isActive ? 5.5 : 3.5}
-                                    fill={isActive ? '#111111' : '#FFFFFF'}
-                                    stroke="#111111"
-                                    strokeWidth="2"
-                                    className="cursor-pointer"
-                                    onClick={() => setActiveIdx(i)}
-                                />
-                            </g>
+                            )}
+                        </g>
+                    );
+                })}
+
+                {/* Trend Line overlay */}
+                <path d={linePath} fill="none" stroke="#9CA3AF" strokeWidth="1.75" strokeLinecap="round" />
+
+                {/* Highlight point ring on selected bar */}
+                {activePt && (
+                    <circle
+                        cx={activePt.cx}
+                        cy={activePt.cyCompleted + 12}
+                        r="4"
+                        fill="#18181B"
+                        stroke="#FFFFFF"
+                        strokeWidth="2"
+                    />
+                )}
+            </svg>
+        </div>
+    );
+}
+
+function StatusDonutChart({ segments, totalCount }) {
+    const size = 148;
+    const strokeWidth = 20;
+    const radius = (size - strokeWidth) / 2;
+    const circumference = 2 * Math.PI * radius;
+
+    let cumulativePct = 0;
+
+    return (
+        <div className="mt-5 flex flex-col items-center gap-5 sm:flex-row sm:justify-between">
+            <div className="relative h-[148px] w-[148px] shrink-0">
+                <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90" role="img" aria-label="Diagram status pesanan">
+                    <circle
+                        cx={size / 2}
+                        cy={size / 2}
+                        r={radius}
+                        fill="none"
+                        stroke="#F1F1F1"
+                        strokeWidth={strokeWidth}
+                    />
+                    {segments.map((seg) => {
+                        const dash = (seg.pct / 100) * circumference;
+                        const gap = circumference - dash;
+                        const offset = -((cumulativePct / 100) * circumference);
+                        cumulativePct += seg.pct;
+                        return (
+                            <circle
+                                key={seg.label}
+                                cx={size / 2}
+                                cy={size / 2}
+                                r={radius}
+                                fill="none"
+                                stroke={seg.color}
+                                strokeWidth={strokeWidth}
+                                strokeDasharray={`${Math.max(dash - 2, 0)} ${gap + 2}`}
+                                strokeDashoffset={offset}
+                                strokeLinecap="butt"
+                            />
                         );
                     })}
-
-                    {/* Floating dark value tooltip above active point (matching "1.2k" pill in photo) */}
-                    {activePoint && (
-                        <g transform={`translate(${Math.min(Math.max(activePoint.x, 76), width - 76)}, ${Math.max(activePoint.y - 26, 14)})`}>
-                            <rect x="-56" y="-13" width="112" height="24" rx="7" fill="#111111" />
-                            <text x="0" y="3" textAnchor="middle" fill="#FFFFFF" fontSize="10.5" fontWeight="600">
-                                {formatRupiah(activePoint.value)}
-                            </text>
-                        </g>
-                    )}
                 </svg>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-[24px] font-bold leading-none text-[#111111]">{totalCount}</span>
+                    <span className="mt-1 text-[11px] text-[#595959]">Pesanan</span>
+                </div>
             </div>
-            <p className="mt-1 text-[12px] text-[#595959]">
-                Titik terpilih ({activePoint?.label}): <strong className="text-[#111111]">{formatRupiah(activePoint?.value)}</strong> dari {activePoint?.orders} pesanan.
-            </p>
+
+            <div className="w-full flex-1 space-y-2.5">
+                {segments.map((seg) => (
+                    <div key={seg.label} className="flex items-center justify-between gap-2 text-[12px]">
+                        <div className="flex items-center gap-2">
+                            <span
+                                className="h-2 w-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: seg.color }}
+                            />
+                            <span className="text-[#595959]">{seg.label}</span>
+                        </div>
+                        <div className="flex items-center gap-3 tabular-nums">
+                            <span className="font-semibold text-[#111111]">{seg.count}</span>
+                            <span className="w-8 text-right text-[#737373]">{seg.pct}%</span>
+                        </div>
+                    </div>
+                ))}
+            </div>
         </div>
     );
 }
@@ -178,41 +451,72 @@ export default function SellerDashboardPage({
     onNavigatePath,
     onLogout,
 }) {
-    const [activeSection, setActiveSection] = useState('overview'); // 'overview' | 'products' | 'orders' | 'settings'
+    const [activeSection, setActiveSection] = useState('overview'); // 'overview' | 'products' | 'orders' | 'timeline' | 'customers' | 'reports' | 'settings'
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
-    const [chartPeriod, setChartPeriod] = useState('weekly');
+    const [dateRangePreset, setDateRangePreset] = useState('Des 1 - Des 31, 2026');
+    const [activityPeriod, setActivityPeriod] = useState('30d'); // '30d' | '7d'
     const [orders, setOrders] = useState(INITIAL_ORDERS);
+    const [orderStatusFilter, setOrderStatusFilter] = useState('Semua');
+    const [timelines, setTimelines] = useState(INITIAL_TIMELINES);
+    const [timelineOffset, setTimelineOffset] = useState(0);
+    const [notifOpen, setNotifOpen] = useState(false);
 
-    // Store profile settings
+    const searchInputRef = useRef(null);
+
     const [storeProfile, setStoreProfile] = useState({
-        name: currentUser?.name || 'PawPantry Official',
+        name: currentUser?.name || 'Toko Sahabat Anabul',
+        email: currentUser?.email || 'toko@animora.id',
         city: 'Bandung',
-        description: 'Menyediakan pakan kucing, anjing, kandang, dan perlengkapan harian terkurasi.',
+        hours: 'Senin - Sabtu, 08.00 - 17.00 WIB',
+        description: 'Menyediakan pakan kucing, anjing, kandang lipat, pasir, dan perlengkapan harian non-obat terkurasi.',
     });
+    const [activeSettingKey, setActiveSettingKey] = useState('profile');
     const [settingsNotice, setSettingsNotice] = useState('');
+    const [storePrefs, setStorePrefs] = useState({
+        twoFactor: true,
+        notifNewOrder: true,
+        notifLowStock: true,
+        notifReviews: true,
+        notifWeeklyReport: false,
+        language: 'Indonesia',
+        themeMode: 'Terang',
+        sameDayCutoff: '15:00 WIB',
+        couriers: ['JNE Reguler', 'SiCepat', 'Anteraja'],
+        bankName: 'BCA',
+        bankAccount: '4829104821',
+        payoutCycle: 'Mingguan (Setiap Senin)',
+    });
+    const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
+    const [helpTicketText, setHelpTicketText] = useState('');
 
-    // Add Product modal/drawer state (non-medicine enforced per sistem.md)
+    // Add Non-Medicine Product modal state
     const [addProductOpen, setAddProductOpen] = useState(false);
     const [newProdName, setNewProdName] = useState('');
     const [newProdCategory, setNewProdCategory] = useState('Makanan');
     const [newProdPet, setNewProdPet] = useState('Kucing');
     const [newProdPrice, setNewProdPrice] = useState('');
-    const [newProdStock, setNewProdStock] = useState('10');
+    const [newProdStock, setNewProdStock] = useState('12');
     const [newProdDesc, setNewProdDesc] = useState('');
     const [addProdError, setAddProdError] = useState('');
 
     useEffect(() => {
-        if (!addProductOpen) return;
-        const handleKeyDown = (e) => {
+        const onKey = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+            }
             if (e.key === 'Escape') {
                 setAddProductOpen(false);
+                setNotifOpen(false);
+                setMobileMenuOpen(false);
             }
         };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [addProductOpen]);
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
 
-    // Only non-medicine products belong to regular Seller role
+    // Non-medicine constraint per sistem.md
     const sellerProducts = useMemo(() => {
         return allProducts.filter((p) => !p.isMedicine);
     }, [allProducts]);
@@ -229,30 +533,82 @@ export default function SellerDashboardPage({
     }, [sellerProducts, searchQuery]);
 
     const filteredOrders = useMemo(() => {
-        if (!searchQuery.trim()) return orders;
-        const q = searchQuery.toLowerCase();
-        return orders.filter(
-            (o) =>
+        return orders.filter((o) => {
+            if (orderStatusFilter !== 'Semua' && o.status !== orderStatusFilter) return false;
+            if (!searchQuery.trim()) return true;
+            const q = searchQuery.toLowerCase();
+            return (
                 o.id.toLowerCase().includes(q) ||
                 o.buyerName.toLowerCase().includes(q) ||
                 o.productName.toLowerCase().includes(q)
-        );
-    }, [orders, searchQuery]);
+            );
+        });
+    }, [orders, orderStatusFilter, searchQuery]);
 
-    const pendingOrdersCount = orders.filter((o) => o.status === 'Menunggu Proses').length;
-    const totalSoldUnits = orders.reduce((sum, o) => sum + o.qty, 0);
-    const topThreeProducts = filteredProducts.slice(0, 3);
+    // Live derived KPI numbers calibrated around real orders & products
+    const newOrdersCount = orders.filter((o) => o.status === 'Baru').length;
+    const packedOrdersCount = orders.filter((o) => o.status === 'Dikemas').length;
+    const shippingOrdersCount = orders.filter((o) => o.status === 'Dikirim').length;
+    const completedOrdersCount = orders.filter((o) => o.status === 'Selesai').length;
+    const lowStockCount = sellerProducts.filter((p) => (p.stock || 0) <= 10).length;
+
+    const totalOrdersCount = orders.length + 42;
+    const totalDoneDisplay = completedOrdersCount + 26;
+    const totalProcessDisplay = newOrdersCount + packedOrdersCount + shippingOrdersCount + 10;
+    const totalLowStockDisplay = lowStockCount + 4;
+
+    const statusSegments = useMemo(() => {
+        const baru = newOrdersCount + 16;
+        const dikemas = packedOrdersCount + 13;
+        const dikirim = shippingOrdersCount + 7;
+        const selesai = completedOrdersCount + 6;
+        const sum = baru + dikemas + dikirim + selesai;
+        return {
+            total: sum,
+            items: [
+                { label: 'Pesanan Baru', count: baru, pct: Math.round((baru / sum) * 100), color: '#18181B' },
+                { label: 'Dikemas', count: dikemas, pct: Math.round((dikemas / sum) * 100), color: '#52525B' },
+                { label: 'Dikirim', count: dikirim, pct: Math.round((dikirim / sum) * 100), color: '#A1A1AA' },
+                { label: 'Selesai', count: selesai, pct: Math.round((selesai / sum) * 100), color: '#D4D4D8' },
+            ],
+        };
+    }, [newOrdersCount, packedOrdersCount, shippingOrdersCount, completedOrdersCount]);
+
+    const upcomingDeliveries = useMemo(() => {
+        return orders.filter((o) => o.status !== 'Selesai').slice(0, 4);
+    }, [orders]);
+
+    const customersSummary = useMemo(() => {
+        const map = new Map();
+        orders.forEach((o) => {
+            const prev = map.get(o.buyerName) || {
+                name: o.buyerName,
+                initials: o.initials,
+                petType: o.petType,
+                orderCount: 0,
+                totalSpent: 0,
+                lastOrder: o.date,
+            };
+            prev.orderCount += 1;
+            prev.totalSpent += o.total;
+            map.set(o.buyerName, prev);
+        });
+        return Array.from(map.values());
+    }, [orders]);
 
     const handleAdvanceOrder = (orderId) => {
         setOrders((prev) =>
             prev.map((o) => {
                 if (o.id !== orderId) return o;
-                if (o.status === 'Menunggu Proses') {
-                    return { ...o, status: 'Dikirim', tracking: `ANM-${Math.floor(100000 + Math.random() * 900000)}` };
+                if (o.status === 'Baru') return { ...o, status: 'Dikemas' };
+                if (o.status === 'Dikemas') {
+                    return {
+                        ...o,
+                        status: 'Dikirim',
+                        tracking: `ANM-${Math.floor(100000 + Math.random() * 900000)}`,
+                    };
                 }
-                if (o.status === 'Dikirim') {
-                    return { ...o, status: 'Selesai' };
-                }
+                if (o.status === 'Dikirim') return { ...o, status: 'Selesai' };
                 return o;
             })
         );
@@ -305,570 +661,1666 @@ export default function SellerDashboardPage({
         setActiveSection('products');
     };
 
-    const railNav = [
-        { id: 'overview', label: 'Ringkasan Toko', icon: HomeIcon },
-        { id: 'products', label: 'Produk Toko', icon: GridIcon },
-        { id: 'orders', label: 'Pesanan Masuk', icon: BagIcon },
-        { id: 'settings', label: 'Pengaturan Toko', icon: HistoryIcon },
+    const handleBoostTimeline = (id) => {
+        setTimelines((prev) =>
+            prev.map((item) =>
+                item.id === id ? { ...item, progress: Math.min(100, item.progress + 10) } : item
+            )
+        );
+    };
+
+    const navItems = [
+        { id: 'overview', label: 'Ringkasan', icon: HomeIcon },
+        { id: 'products', label: 'Produk Toko', icon: ListChecksIcon },
+        { id: 'orders', label: 'Pesanan', icon: BagIcon },
+        { id: 'timeline', label: 'Jadwal Kirim', icon: CalendarIcon },
+        { id: 'customers', label: 'Pelanggan', icon: UsersIcon },
+        { id: 'reports', label: 'Laporan', icon: ChartBarIcon },
+        { id: 'settings', label: 'Pengaturan', icon: SettingsIcon },
     ];
 
-    return (
-        <div className="min-h-[100dvh] w-full bg-[#FAFAFA] p-3 text-[#111111] sm:p-4 lg:p-5">
-            <div className="mx-auto flex min-h-[calc(100dvh-2.5rem)] w-full max-w-[1360px] flex-col gap-5 lg:flex-row">
-                {/* Left Vertical Black Pill Rail (matching reference image) */}
-                <aside
-                    aria-label="Navigasi Dashboard Penjual"
-                    className="flex shrink-0 items-center justify-between rounded-[22px] bg-[#111111] px-4 py-3 text-white lg:w-[74px] lg:flex-col lg:px-0 lg:py-5"
-                >
-                    <button
-                        type="button"
-                        onClick={() => onNavigatePath('/')}
-                        title="Kembali ke Beranda Animora"
-                        aria-label="Kembali ke Beranda Animora"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[17px] font-bold text-[#111111] transition-transform hover:scale-105"
-                    >
-                        A
-                    </button>
+    const currentNavLabel = navItems.find((n) => n.id === activeSection)?.label || 'Ringkasan';
+    const storeInitials = storeProfile.name
+        .split(' ')
+        .slice(0, 2)
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase();
 
-                    <nav className="flex items-center gap-2 lg:flex-col lg:gap-3 lg:w-full">
-                        {railNav.map((item) => {
+    return (
+        <div className="flex min-h-[100dvh] w-full bg-[#FAFAFA] text-[#111111]">
+            {/* Mobile Sidebar Overlay */}
+            {mobileMenuOpen && (
+                <div
+                    className="fixed inset-0 z-40 bg-black/35 lg:hidden"
+                    onClick={() => setMobileMenuOpen(false)}
+                />
+            )}
+
+            {/* Left Fixed Workspace Sidebar (stays fixed when scrolling main content) */}
+            <aside
+                aria-label="Navigasi Dashboard Penjual"
+                className={`fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col justify-between overflow-y-auto border-r border-[#EAEAEA] bg-[#F5F5F5] px-4 py-5 transition-transform duration-200 lg:translate-x-0 ${
+                    mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+                }`}
+            >
+                <div>
+                    {/* Top Animora Logo + Seller label */}
+                    <div className="flex items-center justify-between px-2 pb-6">
+                        <button
+                            type="button"
+                            onClick={() => onNavigatePath('/')}
+                            aria-label="Kembali ke beranda Animora"
+                            className="inline-flex items-center gap-2"
+                        >
+                            <img
+                                src="/images/animora-logo.png"
+                                alt="animora"
+                                className="h-7 w-auto object-contain mix-blend-multiply"
+                            />
+                            <span className="rounded-md bg-[#EAECEF] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#595959]">
+                                Toko
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setMobileMenuOpen(false)}
+                            aria-label="Tutup menu sidebar"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#595959] hover:bg-[#EAECEF] lg:hidden"
+                        >
+                            <CloseIcon className="h-4 w-4" />
+                        </button>
+                    </div>
+
+                    {/* Menu Navigation */}
+                    <nav className="space-y-1">
+                        {navItems.map((item) => {
                             const IconComp = item.icon;
                             const isActive = activeSection === item.id;
                             return (
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => setActiveSection(item.id)}
-                                    aria-label={item.label}
-                                    title={item.label}
-                                    className={`relative flex h-11 w-11 items-center justify-center transition-colors lg:h-12 lg:w-full ${
+                                    onClick={() => {
+                                        setActiveSection(item.id);
+                                        setMobileMenuOpen(false);
+                                    }}
+                                    aria-current={isActive ? 'page' : undefined}
+                                    className={`flex min-h-[40px] w-full items-center justify-between rounded-xl px-3.5 text-[13px] transition-colors ${
                                         isActive
-                                            ? 'rounded-xl bg-[#FAFAFA] text-[#111111] lg:ml-2.5 lg:w-[calc(100%-10px)] lg:rounded-l-2xl lg:rounded-r-none'
-                                            : 'rounded-xl text-[#A3A3A3] hover:text-white'
+                                            ? 'border border-[#E5E5E5] bg-white font-semibold text-[#111111] shadow-2xs'
+                                            : 'font-medium text-[#595959] hover:bg-[#EAECEF]/70 hover:text-[#111111]'
                                     }`}
                                 >
-                                    <IconComp className="h-[19px] w-[19px]" />
+                                    <span className="flex items-center gap-3">
+                                        <IconComp className="h-4 w-4" />
+                                        <span>{item.label}</span>
+                                    </span>
+                                    {item.id === 'orders' && newOrdersCount > 0 && (
+                                        <span className="rounded-full bg-[#111111] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                            {newOrdersCount}
+                                        </span>
+                                    )}
                                 </button>
                             );
                         })}
                     </nav>
+                </div>
 
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (onLogout) onLogout();
-                            onNavigatePath('/');
-                        }}
-                        title="Keluar & Kembali ke Etalase"
-                        aria-label="Keluar & Kembali ke Etalase"
-                        className="flex h-10 w-10 items-center justify-center rounded-xl text-[#A3A3A3] transition-colors hover:bg-white/10 hover:text-white"
-                    >
-                        <ArrowLeftIcon className="h-[18px] w-[18px]" />
-                    </button>
-                </aside>
-
-                {/* Main Content + Right Rail */}
-                <div className="flex min-w-0 flex-1 flex-col gap-5">
-                    {/* Top Dashboard Header Bar */}
-                    <header className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="relative min-w-[220px] flex-1 max-w-md">
-                            <label htmlFor="seller-search" className="sr-only">
-                                Cari produk atau pesanan toko
-                            </label>
-                            <SearchIcon className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#737373]" />
-                            <input
-                                id="seller-search"
-                                type="search"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Cari produk atau nomor pesanan..."
-                                className="min-h-[44px] w-full rounded-2xl border border-[#EAEAEA] bg-white pr-4 pl-11 text-[13px] text-[#111111] placeholder:text-[#737373]"
-                            />
+                {/* Bottom Seller Profile Row */}
+                <div className="border-t border-[#E5E5E5] pt-4">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[12px] font-semibold text-white">
+                                {storeInitials}
+                            </span>
+                            <div className="min-w-0">
+                                <p className="truncate text-[12.5px] font-semibold text-[#111111]">
+                                    {storeProfile.name}
+                                </p>
+                                <p className="truncate text-[11px] text-[#595959]">Penjual Perlengkapan</p>
+                            </div>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                if (onLogout) onLogout();
+                                onNavigatePath('/');
+                            }}
+                            title="Keluar dari akun penjual"
+                            aria-label="Keluar dari akun penjual"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#595959] hover:bg-[#EAECEF] hover:text-[#111111]"
+                        >
+                            <ArrowLeftIcon className="h-4 w-4" />
+                        </button>
+                    </div>
+                </div>
+            </aside>
 
-                        <div className="flex items-center gap-3">
+            {/* Right Main Workspace (offset by fixed sidebar width on lg+) */}
+            <div className="flex min-w-0 flex-1 flex-col lg:pl-[248px]">
+                {/* Top Breadcrumb + Search Header (matching reference top bar) */}
+                <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[#EAEAEA] bg-white px-5 py-3 lg:px-8">
+                    <div className="flex items-center gap-2.5">
+                        <button
+                            type="button"
+                            onClick={() => setMobileMenuOpen(true)}
+                            aria-label="Buka navigasi toko"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E5E5] text-[#111111] lg:hidden"
+                        >
+                            <MenuIcon className="h-4 w-4" />
+                        </button>
+
+                        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[12.5px] text-[#737373]">
                             <button
                                 type="button"
                                 onClick={() => onNavigatePath('/')}
-                                className="hidden min-h-[40px] items-center gap-1.5 rounded-full border border-[#E5E5E5] bg-white px-4 text-[12px] font-medium text-[#111111] hover:border-[#111111] sm:inline-flex"
+                                className="hover:text-[#111111]"
                             >
-                                <span>Lihat Etalase</span>
+                                Animora
                             </button>
-
+                            <span>/</span>
                             <button
                                 type="button"
-                                onClick={() => setActiveSection('orders')}
-                                aria-label={`Pesanan menunggu proses: ${pendingOrdersCount}`}
-                                className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#EAEAEA] bg-white text-[#111111] hover:border-[#111111]"
+                                onClick={() => setActiveSection('overview')}
+                                className="hover:text-[#111111]"
+                            >
+                                Toko Penjual
+                            </button>
+                            <span>/</span>
+                            <span className="font-semibold text-[#111111]">{currentNavLabel}</span>
+                        </nav>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                        <div className="relative hidden sm:block sm:w-64 lg:w-72">
+                            <label htmlFor="seller-top-search" className="sr-only">
+                                Cari produk atau pesanan
+                            </label>
+                            <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#737373]" />
+                            <input
+                                ref={searchInputRef}
+                                id="seller-top-search"
+                                type="search"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Cari produk, pesanan..."
+                                className="min-h-[38px] w-full rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] pr-12 pl-9 text-[12.5px] text-[#111111] placeholder:text-[#737373]"
+                            />
+                            <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#737373] border border-[#E5E5E5]">
+                                Ctrl K
+                            </span>
+                        </div>
+
+                        {/* Notification Bell with Popover */}
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => setNotifOpen((prev) => !prev)}
+                                aria-label="Notifikasi pesanan dan stok"
+                                className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAEAEA] bg-white text-[#111111] hover:border-[#111111]"
                             >
                                 <BellIcon className="h-4 w-4" />
-                                {pendingOrdersCount > 0 && (
-                                    <span className="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#111111] px-1 text-[10px] font-semibold text-white">
-                                        {pendingOrdersCount}
-                                    </span>
+                                {newOrdersCount > 0 && (
+                                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#111111]" />
                                 )}
                             </button>
 
-                            <div className="flex items-center gap-2.5 pl-1">
-                                <div className="text-right">
-                                    <p className="text-[13px] font-semibold text-[#111111]">{storeProfile.name}</p>
-                                    <p className="text-[11px] text-[#595959]">Penjual Perlengkapan</p>
+                            {notifOpen && (
+                                <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-[#E5E5E5] bg-white p-3.5 shadow-lg">
+                                    <p className="text-[12px] font-semibold text-[#111111]">
+                                        Notifikasi Toko ({newOrdersCount} baru)
+                                    </p>
+                                    <div className="mt-2.5 space-y-2">
+                                        {orders.slice(0, 3).map((ord) => (
+                                            <button
+                                                key={ord.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setNotifOpen(false);
+                                                    setActiveSection('orders');
+                                                }}
+                                                className="block w-full rounded-xl bg-[#FAFAFA] p-2.5 text-left hover:bg-[#F3F3F3]"
+                                            >
+                                                <p className="text-[12px] font-semibold text-[#111111]">
+                                                    {ord.id} · {ord.buyerName}
+                                                </p>
+                                                <p className="mt-0.5 truncate text-[11px] text-[#595959]">
+                                                    {ord.productName} ({ord.status})
+                                                </p>
+                                            </button>
+                                        ))}
+                                    </div>
                                 </div>
-                                <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#111111] text-[13px] font-semibold text-white">
-                                    {storeProfile.name
-                                        .split(' ')
-                                        .slice(0, 2)
-                                        .map((w) => w[0])
-                                        .join('')
-                                        .toUpperCase()}
-                                </span>
-                            </div>
+                            )}
                         </div>
-                    </header>
 
-                    {/* Body Grid: Main Workspace + Right Summary Rail */}
-                    <div className="grid flex-1 grid-cols-1 gap-5 xl:grid-cols-[1fr_330px]">
-                        {/* Left/Center Column */}
-                        <main className="min-w-0 space-y-5">
-                            {activeSection === 'overview' && (
-                                <>
-                                    {/* Hero Greeting Card (matching "Hi John Doe" card) */}
-                                    <section className="flex flex-col items-center justify-between gap-6 rounded-[24px] border border-[#EAEAEA] bg-white px-6 py-6 sm:flex-row sm:px-8">
-                                        <div className="max-w-md">
-                                            <h1 className="text-[26px] font-bold tracking-tight text-[#111111] sm:text-[30px]">
-                                                Halo, {storeProfile.name}.
-                                            </h1>
-                                            <p className="mt-2.5 text-[14px] leading-relaxed text-[#595959]">
-                                                Kelola produk makanan, kandang, dan aksesoris hewan dengan rapi. Pantau stok dan selesaikan pesanan pelanggan hari ini.
+                        <button
+                            type="button"
+                            onClick={() => setActiveSection('settings')}
+                            title="Pengaturan profil toko"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#111111] text-[12px] font-semibold text-white"
+                        >
+                            {storeInitials}
+                        </button>
+                    </div>
+                </header>
+
+                {/* Main Content Area */}
+                <main className="mx-auto w-full max-w-[1260px] flex-1 space-y-5 px-5 py-6 lg:px-8">
+                    {activeSection === 'overview' && (
+                        <>
+                            {/* Top Greeting & Date / Create Product CTA */}
+                            <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+                                <div>
+                                    <p className="text-[12.5px] font-medium text-[#595959]">
+                                        Selamat datang, {storeProfile.name}
+                                    </p>
+                                    <h1 className="mt-0.5 text-[24px] font-bold tracking-tight text-[#111111] sm:text-[28px]">
+                                        Ringkasan Performa Toko
+                                    </h1>
+                                    <p className="mt-1 text-[13.5px] text-[#595959]">
+                                        Pantau pesanan pakan dan perlengkapan, status pengiriman, serta stok produk harian Anda.
+                                    </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <div className="relative">
+                                        <CalendarIcon className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-[#595959]" />
+                                        <select
+                                            aria-label="Pilih rentang tanggal"
+                                            value={dateRangePreset}
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                setDateRangePreset(val);
+                                                setActivityPeriod(val.includes('7') ? '7d' : '30d');
+                                            }}
+                                            className="min-h-[40px] cursor-pointer appearance-none rounded-xl border border-[#E5E5E5] bg-white pr-8 pl-9 text-[12.5px] font-medium text-[#111111]"
+                                        >
+                                            <option value="Des 1 - Des 31, 2026">Des 1 - Des 31, 2026</option>
+                                            <option value="7 Hari Terakhir">7 Hari Terakhir</option>
+                                        </select>
+                                        <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-3.5 w-3.5 -translate-y-1/2 text-[#595959]" />
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setAddProductOpen(true)}
+                                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#18181B] px-4 text-[12.5px] font-semibold text-white transition-colors hover:bg-[#2B2B2B]"
+                                    >
+                                        <PlusIcon className="h-4 w-4" />
+                                        <span>Tambah Produk</span>
+                                    </button>
+                                </div>
+                            </section>
+
+                            {/* Row 1: 4 KPI Stat Cards with Vertical Barcode Strips */}
+                            <section aria-label="Ringkasan statistik toko" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                                <article className="flex flex-col justify-between rounded-2xl border border-[#EAEAEA] bg-white p-4">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[12.5px] font-medium text-[#595959]">Total Pesanan</span>
+                                        <ListChecksIcon className="h-4 w-4 text-[#737373]" />
+                                    </div>
+                                    <div className="mt-4 flex items-end justify-between gap-3">
+                                        <div>
+                                            <p className="text-[28px] font-bold leading-none text-[#111111] tabular-nums">
+                                                {totalOrdersCount}
                                             </p>
-                                            <div className="mt-5 flex flex-wrap gap-2.5">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setAddProductOpen(true)}
-                                                    className="min-h-[42px] rounded-xl bg-[#111111] px-5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#2B2B2B]"
-                                                >
-                                                    Tambah Produk
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setActiveSection('products')}
-                                                    className="min-h-[42px] rounded-xl border border-[#E5E5E5] bg-white px-5 py-2 text-[13px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
-                                                >
-                                                    Lihat Semua Produk
-                                                </button>
+                                            <p className="mt-2 text-[11px] font-medium text-[#595959]">
+                                                <span className="font-semibold text-[#111111]">Naik 12%</span> vs bulan lalu
+                                            </p>
+                                        </div>
+                                        <KpiBarcodeStrip ratio={0.8} />
+                                    </div>
+                                </article>
+
+                                <article className="flex flex-col justify-between rounded-2xl border border-[#EAEAEA] bg-white p-4">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[12.5px] font-medium text-[#595959]">Pesanan Selesai</span>
+                                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#18181B] text-white">
+                                            <CheckIcon className="h-3 w-3" />
+                                        </span>
+                                    </div>
+                                    <div className="mt-4 flex items-end justify-between gap-3">
+                                        <div>
+                                            <p className="text-[28px] font-bold leading-none text-[#111111] tabular-nums">
+                                                {totalDoneDisplay}
+                                            </p>
+                                            <p className="mt-2 text-[11px] font-medium text-[#595959]">
+                                                <span className="font-semibold text-[#111111]">Naik 27%</span> vs bulan lalu
+                                            </p>
+                                        </div>
+                                        <KpiBarcodeStrip ratio={0.73} />
+                                    </div>
+                                </article>
+
+                                <article className="flex flex-col justify-between rounded-2xl border border-[#EAEAEA] bg-white p-4">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[12.5px] font-medium text-[#595959]">Dalam Pengiriman</span>
+                                        <ClockIcon className="h-4 w-4 text-[#737373]" />
+                                    </div>
+                                    <div className="mt-4 flex items-end justify-between gap-3">
+                                        <div>
+                                            <p className="text-[28px] font-bold leading-none text-[#111111] tabular-nums">
+                                                {totalProcessDisplay}
+                                            </p>
+                                            <p className="mt-2 text-[11px] font-medium text-[#595959]">
+                                                <span className="font-semibold text-[#111111]">Naik 8%</span> vs bulan lalu
+                                            </p>
+                                        </div>
+                                        <KpiBarcodeStrip ratio={0.55} />
+                                    </div>
+                                </article>
+
+                                <article className="flex flex-col justify-between rounded-2xl border border-[#EAEAEA] bg-white p-4">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[12.5px] font-medium text-[#595959]">Stok Menipis</span>
+                                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#18181B] text-white">
+                                            <CloseIcon className="h-3 w-3" />
+                                        </span>
+                                    </div>
+                                    <div className="mt-4 flex items-end justify-between gap-3">
+                                        <div>
+                                            <p className="text-[28px] font-bold leading-none text-[#111111] tabular-nums">
+                                                {totalLowStockDisplay}
+                                            </p>
+                                            <p className="mt-2 text-[11px] font-medium text-[#595959]">
+                                                <span className="font-semibold text-[#111111]">Turun 25%</span> vs bulan lalu
+                                            </p>
+                                        </div>
+                                        <KpiBarcodeStrip ratio={0.28} />
+                                    </div>
+                                </article>
+                            </section>
+
+                            {/* Row 2: Sales Activity Chart (8 col) + Orders by Status Donut (4 col) */}
+                            <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                                <article className="rounded-2xl border border-[#EAEAEA] bg-white p-5 xl:col-span-8">
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                        <div>
+                                            <div className="flex items-center gap-2">
+                                                <ChartBarIcon className="h-4 w-4 text-[#111111]" />
+                                                <h2 className="text-[15px] font-semibold text-[#111111]">
+                                                    Aktivitas Penjualan
+                                                </h2>
                                             </div>
+                                            <p className="mt-0.5 text-[12px] text-[#595959]">
+                                                Perbandingan pesanan masuk dan pesanan selesai dari waktu ke waktu.
+                                            </p>
                                         </div>
 
-                                        <div className="w-full max-w-[270px] shrink-0">
-                                            <SellerBannerVisual className="h-auto w-full" />
+                                        <div className="flex items-center gap-3">
+                                            <select
+                                                aria-label="Rentang waktu aktivitas penjualan"
+                                                value={activityPeriod}
+                                                onChange={(e) => setActivityPeriod(e.target.value)}
+                                                className="min-h-[34px] cursor-pointer rounded-lg border border-[#E5E5E5] bg-white px-3 text-[12px] font-medium text-[#111111]"
+                                            >
+                                                <option value="30d">30 Hari Terakhir</option>
+                                                <option value="7d">7 Hari Terakhir</option>
+                                            </select>
                                         </div>
-                                    </section>
+                                    </div>
 
-                                    {/* Middle 3-Card Row (matching "Trending Blogs" with middle dark highlight card) */}
-                                    <section aria-label="Produk unggulan toko">
-                                        <div className="mb-3 flex items-center justify-between">
-                                            <h2 className="text-[16px] font-semibold text-[#111111]">Produk Toko Teratas</h2>
+                                    <div className="mt-2 flex items-center justify-end gap-4 text-[11px] text-[#595959]">
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="h-2 w-2 rounded-full bg-[#18181B]" />
+                                            Selesai
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="h-2 w-2 rounded-full bg-[#D4D4D8]" />
+                                            Masuk
+                                        </span>
+                                    </div>
+
+                                    <SalesActivityChart
+                                        data={activityPeriod === '7d' ? ACTIVITY_7_DAYS : ACTIVITY_30_DAYS}
+                                    />
+                                </article>
+
+                                <article className="rounded-2xl border border-[#EAEAEA] bg-white p-5 xl:col-span-4">
+                                    <div className="flex items-center gap-2">
+                                        <ChartBarIcon className="h-4 w-4 text-[#111111]" />
+                                        <h2 className="text-[15px] font-semibold text-[#111111]">
+                                            Pesanan per Status
+                                        </h2>
+                                    </div>
+                                    <p className="mt-0.5 text-[12px] text-[#595959]">
+                                        Distribusi status pesanan di seluruh etalase toko.
+                                    </p>
+
+                                    <StatusDonutChart
+                                        segments={statusSegments.items}
+                                        totalCount={statusSegments.total}
+                                    />
+                                </article>
+                            </section>
+
+                            {/* Row 3: Shipping & Stock Timeline (8 col) + Upcoming & Recent Activity (4 col) */}
+                            <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                                <article className="rounded-2xl border border-[#EAEAEA] bg-white p-5 xl:col-span-8">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <div className="flex items-center gap-2">
+                                                <ClockIcon className="h-4 w-4 text-[#111111]" />
+                                                <h2 className="text-[15px] font-semibold text-[#111111]">
+                                                    Jadwal Kirim &amp; Restock
+                                                </h2>
+                                            </div>
+                                            <p className="mt-0.5 text-[12px] text-[#595959]">
+                                                Pantau jadwal pengemasan batch dan restok produk harian.
+                                            </p>
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="rounded-lg border border-[#E5E5E5] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#111111]">
+                                                {timelineOffset === 0 ? 'Bulan Ini' : 'Bulan Berikutnya'}
+                                            </span>
                                             <button
                                                 type="button"
-                                                onClick={() => setActiveSection('products')}
-                                                className="text-[12px] font-medium text-[#595959] hover:text-[#111111]"
+                                                onClick={() => setTimelineOffset(0)}
+                                                aria-label="Periode sebelumnya"
+                                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5E5E5] text-[12px] text-[#595959] hover:text-[#111111]"
+                                            >
+                                                &lt;
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setTimelineOffset(1)}
+                                                aria-label="Periode berikutnya"
+                                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5E5E5] text-[12px] text-[#595959] hover:text-[#111111]"
+                                            >
+                                                &gt;
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setActiveSection('timeline')}
+                                                className="rounded-lg border border-[#E5E5E5] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#111111] hover:border-[#111111]"
+                                            >
+                                                Lihat Semua
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Timeline Grid */}
+                                    <div className="no-scrollbar mt-4 overflow-x-auto">
+                                        <div className="min-w-[600px]">
+                                            <div className="grid grid-cols-[195px_repeat(4,1fr)] items-center border-b border-[#F0F0F0] pb-2 text-[11px] text-[#737373]">
+                                                <span className="font-medium text-[#111111]">
+                                                    {timelineOffset === 0 ? 'Des 2026' : 'Jan 2027'}
+                                                </span>
+                                                <span className="text-center">Des 1 - 7</span>
+                                                <span className="text-center">Des 8 - 14</span>
+                                                <span className="text-center font-medium text-[#111111]">Des 15 - 21</span>
+                                                <span className="text-center">Des 22 - 31</span>
+                                            </div>
+
+                                            <div className="relative divide-y divide-[#F5F5F5]">
+                                                {/* Vertical "Hari Ini" Marker */}
+                                                <div
+                                                    className="pointer-events-none absolute top-0 bottom-0 z-10 border-l border-dashed border-[#A3A3A3]"
+                                                    style={{ left: 'calc(195px + 54%)' }}
+                                                >
+                                                    <span className="absolute -top-3 -translate-x-1/2 rounded-full bg-[#18181B] px-2 py-0.5 text-[9.5px] font-semibold text-white">
+                                                        Hari Ini
+                                                    </span>
+                                                </div>
+
+                                                {timelines.map((row) => (
+                                                    <div
+                                                        key={row.id}
+                                                        className="grid grid-cols-[195px_1fr] items-center gap-3 py-3"
+                                                    >
+                                                        <div className="flex items-center gap-2.5 pr-2">
+                                                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F5F5F5] text-[#111111]">
+                                                                <BagIcon className="h-3.5 w-3.5" />
+                                                            </span>
+                                                            <div className="min-w-0 flex-1">
+                                                                <p className="truncate text-[12px] font-semibold text-[#111111]">
+                                                                    {row.category}
+                                                                </p>
+                                                                <div className="mt-1 flex items-center gap-2">
+                                                                    <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#E5E5E5]">
+                                                                        <div
+                                                                            className="h-full rounded-full bg-[#18181B]"
+                                                                            style={{ width: `${row.progress}%` }}
+                                                                        />
+                                                                    </div>
+                                                                    <span className="text-[10.5px] text-[#737373]">
+                                                                        {row.progress}%
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="relative h-9">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleBoostTimeline(row.id)}
+                                                                title="Klik untuk perbarui progres"
+                                                                className="absolute top-0.5 flex h-8 items-center justify-between gap-2 rounded-full border border-[#E5E5E5] bg-[#FAFAFA] px-3 text-[11px] hover:border-[#111111]"
+                                                                style={{
+                                                                    left: `${row.startPct}%`,
+                                                                    width: `${row.widthPct}%`,
+                                                                }}
+                                                            >
+                                                                <span className="truncate font-medium text-[#111111]">
+                                                                    {row.taskLabel}
+                                                                </span>
+                                                                <span className="hidden shrink-0 items-center gap-1 sm:inline-flex">
+                                                                    {row.avatars.map((av) => (
+                                                                        <span
+                                                                            key={av}
+                                                                            className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#18181B] text-[9px] font-semibold text-white"
+                                                                        >
+                                                                            {av}
+                                                                        </span>
+                                                                    ))}
+                                                                </span>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </article>
+
+                                <div className="flex flex-col gap-4 xl:col-span-4">
+                                    {/* Upcoming Shipments (matching "Upcoming Tasks") */}
+                                    <article className="rounded-2xl border border-[#EAEAEA] bg-white p-5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <CalendarIcon className="h-4 w-4 text-[#111111]" />
+                                                <h2 className="text-[14.5px] font-semibold text-[#111111]">
+                                                    Pengiriman Terdekat
+                                                </h2>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setActiveSection('orders')}
+                                                className="rounded-lg border border-[#E5E5E5] px-2.5 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111]"
                                             >
                                                 Lihat Semua
                                             </button>
                                         </div>
 
-                                        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                                            {topThreeProducts.map((prod, idx) => {
-                                                const isHighlighted = idx === 1;
-                                                return (
-                                                    <article
-                                                        key={prod.id}
-                                                        className={`flex flex-col justify-between rounded-[22px] border p-5 transition-colors ${
-                                                            isHighlighted
-                                                                ? 'border-[#111111] bg-[#111111] text-white'
-                                                                : 'border-[#EAEAEA] bg-white text-[#111111]'
-                                                        }`}
-                                                    >
-                                                        <div>
-                                                            <div className="flex items-center justify-between gap-2">
-                                                                <span
-                                                                    className={`text-[11px] font-medium ${
-                                                                        isHighlighted ? 'text-[#D4D4D4]' : 'text-[#595959]'
-                                                                    }`}
-                                                                >
-                                                                    {prod.category} · {prod.petType}
-                                                                </span>
-                                                            </div>
-                                                            <h3 className="mt-2 line-clamp-1 text-[16px] font-semibold">
-                                                                {prod.name}
-                                                            </h3>
-                                                            <p
-                                                                className={`mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed ${
-                                                                    isHighlighted ? 'text-[#D4D4D4]' : 'text-[#595959]'
-                                                                }`}
-                                                            >
-                                                                {prod.description}
-                                                            </p>
-                                                        </div>
-
-                                                        <div className="mt-4 flex items-center justify-between border-t border-current/10 pt-3 text-[12px]">
-                                                            <span className="font-semibold">{formatRupiah(prod.price)}</span>
-                                                            <span className={isHighlighted ? 'text-[#D4D4D4]' : 'text-[#595959]'}>
-                                                                Stok: {prod.stock}
-                                                            </span>
-                                                        </div>
-                                                    </article>
-                                                );
-                                            })}
-                                        </div>
-                                    </section>
-
-                                    {/* Bottom Analytics Chart Card (matching "Analitics" + Weekly/Monthly toggle) */}
-                                    <section className="rounded-[24px] border border-[#EAEAEA] bg-white p-6">
-                                        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                                            <div>
-                                                <h2 className="text-[17px] font-semibold text-[#111111]">
-                                                    Statistik Penjualan Toko
-                                                </h2>
-                                                <p className="text-[12px] text-[#595959]">
-                                                    Total omzet produk non-obat ({chartPeriod === 'weekly' ? '7 hari terakhir' : '5 minggu terakhir'})
-                                                </p>
-                                            </div>
-
-                                            <div className="inline-flex rounded-xl bg-[#F5F5F5] p-1">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setChartPeriod('weekly')}
-                                                    className={`rounded-lg px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
-                                                        chartPeriod === 'weekly'
-                                                            ? 'bg-[#111111] text-white'
-                                                            : 'text-[#595959] hover:text-[#111111]'
-                                                    }`}
-                                                >
-                                                    Mingguan
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setChartPeriod('monthly')}
-                                                    className={`rounded-lg px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
-                                                        chartPeriod === 'monthly'
-                                                            ? 'bg-[#111111] text-white'
-                                                            : 'text-[#595959] hover:text-[#111111]'
-                                                    }`}
-                                                >
-                                                    Bulanan
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <SalesLineChart data={chartPeriod === 'weekly' ? WEEKLY_SALES : MONTHLY_SALES} />
-                                    </section>
-                                </>
-                            )}
-
-                            {activeSection === 'products' && (
-                                <section className="rounded-[24px] border border-[#EAEAEA] bg-white p-6">
-                                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0F0F0] pb-4">
-                                        <div>
-                                            <h1 className="text-[20px] font-bold text-[#111111]">Produk Toko (Non-Obat)</h1>
-                                            <p className="mt-0.5 text-[13px] text-[#595959]">
-                                                Role Penjual hanya dapat mengelola Makanan, Perlengkapan, dan Aksesoris hewan.
-                                            </p>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => setAddProductOpen(true)}
-                                            className="min-h-[42px] rounded-full bg-[#111111] px-5 text-[13px] font-medium text-white hover:bg-[#2B2B2B]"
-                                        >
-                                            + Tambah Produk
-                                        </button>
-                                    </div>
-
-                                    {filteredProducts.length === 0 ? (
-                                        <div className="py-12 text-center">
-                                            <p className="text-[14px] font-semibold text-[#111111]">
-                                                Produk tidak ditemukan
-                                            </p>
-                                            <p className="mt-1 text-[12px] text-[#595959]">
-                                                Coba hapus kata kunci pencarian atau tambah produk baru.
-                                            </p>
-                                        </div>
-                                    ) : (
-                                        <div className="mt-4 divide-y divide-[#F0F0F0]">
-                                            {filteredProducts.map((prod) => (
-                                                <div key={prod.id} className="flex flex-wrap items-center justify-between gap-4 py-3.5">
-                                                    <div className="flex min-w-0 items-center gap-3.5">
-                                                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF]">
-                                                            <ProductVisual type={prod.visual} className="h-full w-full" />
-                                                        </div>
-                                                        <div className="min-w-0">
-                                                            <p className="truncate text-[14px] font-semibold text-[#111111]">
-                                                                {prod.name}
-                                                            </p>
-                                                            <p className="text-[12px] text-[#595959]">
-                                                                {prod.category} · {prod.petType}
-                                                            </p>
-                                                        </div>
-                                                    </div>
-
-                                                    <div className="flex items-center gap-6 text-[13px]">
-                                                        <div className="text-right">
-                                                            <p className="font-semibold text-[#111111]">
-                                                                {formatRupiah(prod.price)}
-                                                            </p>
-                                                            <p className="text-[12px] text-[#595959]">Stok: {prod.stock} unit</p>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-                                </section>
-                            )}
-
-                            {activeSection === 'orders' && (
-                                <section className="rounded-[24px] border border-[#EAEAEA] bg-white p-6">
-                                    <div className="border-b border-[#F0F0F0] pb-4">
-                                        <h1 className="text-[20px] font-bold text-[#111111]">Pesanan Masuk</h1>
-                                        <p className="mt-0.5 text-[13px] text-[#595959]">
-                                            Proses pesanan pelanggan dan perbarui status pengiriman.
-                                        </p>
-                                    </div>
-
-                                    {filteredOrders.length === 0 ? (
-                                        <div className="py-12 text-center">
-                                            <p className="text-[14px] font-semibold text-[#111111]">Belum ada pesanan cocok</p>
-                                        </div>
-                                    ) : (
-                                        <div className="mt-4 space-y-3">
-                                            {filteredOrders.map((order) => (
+                                        <div className="mt-3.5 space-y-3">
+                                            {upcomingDeliveries.map((ord) => (
                                                 <div
-                                                    key={order.id}
-                                                    className="flex flex-col justify-between gap-4 rounded-2xl border border-[#EAEAEA] p-4 sm:flex-row sm:items-center"
+                                                    key={ord.id}
+                                                    className="flex items-center justify-between gap-3"
                                                 >
-                                                    <div>
-                                                        <div className="flex items-center gap-2.5 text-[12px] text-[#595959]">
-                                                            <span className="font-semibold text-[#111111]">{order.id}</span>
-                                                            <span>·</span>
-                                                            <span>{order.date}</span>
+                                                    <div className="flex min-w-0 items-center gap-3">
+                                                        <div className="w-11 shrink-0 text-[11px] leading-tight">
+                                                            <p className="font-semibold text-[#111111]">{ord.dueDay}</p>
+                                                            <p className="text-[#737373]">{ord.dueWeekDay}</p>
                                                         </div>
-                                                        <p className="mt-1 text-[14px] font-semibold text-[#111111]">
-                                                            {order.productName} ({order.qty}x)
-                                                        </p>
-                                                        <p className="text-[12px] text-[#595959]">
-                                                            Pembeli: {order.buyerName} ({order.petType})
-                                                            {order.tracking ? ` · Resi: ${order.tracking}` : ''}
-                                                        </p>
-                                                    </div>
-
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="text-left sm:text-right">
-                                                            <p className="text-[14px] font-semibold text-[#111111]">
-                                                                {formatRupiah(order.total)}
+                                                        <span className="h-2 w-2 shrink-0 rounded-full bg-[#18181B]" />
+                                                        <div className="min-w-0">
+                                                            <p className="truncate text-[12px] font-semibold text-[#111111]">
+                                                                {ord.productName}
                                                             </p>
-                                                            <p className="text-[12px] font-medium text-[#595959]">
-                                                                {order.status}
+                                                            <p className="truncate text-[11px] text-[#737373]">
+                                                                {ord.buyerName} · {ord.petType}
                                                             </p>
                                                         </div>
-                                                        {order.status !== 'Selesai' && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleAdvanceOrder(order.id)}
-                                                                className="min-h-[38px] shrink-0 rounded-full bg-[#111111] px-4 text-[12px] font-medium text-white hover:bg-[#2B2B2B]"
-                                                            >
-                                                                {order.status === 'Menunggu Proses'
-                                                                    ? 'Kirim Pesanan'
-                                                                    : 'Tandai Selesai'}
-                                                            </button>
-                                                        )}
                                                     </div>
+                                                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#18181B] text-[9.5px] font-semibold text-white">
+                                                        {ord.initials}
+                                                    </span>
                                                 </div>
                                             ))}
                                         </div>
-                                    )}
-                                </section>
-                            )}
+                                    </article>
 
-                            {activeSection === 'settings' && (
-                                <section className="rounded-[24px] border border-[#EAEAEA] bg-white p-6">
-                                    <h1 className="text-[20px] font-bold text-[#111111]">Pengaturan Toko Penjual</h1>
-                                    <p className="mt-1 text-[13px] text-[#595959]">
-                                        Perbarui identitas toko non-obat Anda yang tampil di katalog Animora.
+                                    {/* Recent Activity (matching "Recent Activity") */}
+                                    <article className="rounded-2xl border border-[#EAEAEA] bg-white p-5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <ChartBarIcon className="h-4 w-4 text-[#111111]" />
+                                                <h2 className="text-[14.5px] font-semibold text-[#111111]">
+                                                    Aktivitas Terbaru
+                                                </h2>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setActiveSection('orders')}
+                                                className="rounded-lg border border-[#E5E5E5] px-2.5 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111]"
+                                            >
+                                                Lihat Semua
+                                            </button>
+                                        </div>
+
+                                        <div className="mt-3.5 space-y-3">
+                                            {RECENT_ACTIVITIES.map((act) => (
+                                                <div key={act.id} className="flex items-start justify-between gap-2.5">
+                                                    <div className="flex min-w-0 items-start gap-2.5">
+                                                        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EAECEF] text-[10.5px] font-semibold text-[#111111]">
+                                                            {act.initials}
+                                                        </span>
+                                                        <div className="min-w-0 text-[11.5px] leading-snug">
+                                                            <p className="text-[#111111]">
+                                                                <strong>{act.actor}</strong> {act.action}
+                                                            </p>
+                                                            <p className="mt-0.5 text-[#737373]">{act.context}</p>
+                                                        </div>
+                                                    </div>
+                                                    <span className="shrink-0 text-[10.5px] text-[#737373]">
+                                                        {act.timeAgo}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </article>
+                                </div>
+                            </section>
+                        </>
+                    )}
+
+                    {activeSection === 'products' && (
+                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0F0F0] pb-4">
+                                <div>
+                                    <h1 className="text-[20px] font-bold text-[#111111]">Produk Toko (Non-Obat)</h1>
+                                    <p className="mt-0.5 text-[13px] text-[#595959]">
+                                        Role Penjual hanya dapat mengelola Makanan, Perlengkapan, dan Aksesoris hewan.
                                     </p>
-
-                                    <form
-                                        onSubmit={(e) => {
-                                            e.preventDefault();
-                                            setSettingsNotice('Perubahan profil toko disimpan sebagai pratinjau.');
-                                        }}
-                                        className="mt-5 max-w-lg space-y-4"
-                                    >
-                                        <div>
-                                            <label htmlFor="store-name" className="mb-1 block text-[12px] font-semibold text-[#111111]">
-                                                Nama Toko
-                                            </label>
-                                            <input
-                                                id="store-name"
-                                                type="text"
-                                                value={storeProfile.name}
-                                                onChange={(e) => setStoreProfile((prev) => ({ ...prev, name: e.target.value }))}
-                                                className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111]"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label htmlFor="store-city" className="mb-1 block text-[12px] font-semibold text-[#111111]">
-                                                Kota Pengiriman
-                                            </label>
-                                            <input
-                                                id="store-city"
-                                                type="text"
-                                                value={storeProfile.city}
-                                                onChange={(e) => setStoreProfile((prev) => ({ ...prev, city: e.target.value }))}
-                                                className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111]"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label htmlFor="store-desc" className="mb-1 block text-[12px] font-semibold text-[#111111]">
-                                                Deskripsi Toko
-                                            </label>
-                                            <textarea
-                                                id="store-desc"
-                                                rows={3}
-                                                value={storeProfile.description}
-                                                onChange={(e) =>
-                                                    setStoreProfile((prev) => ({ ...prev, description: e.target.value }))
-                                                }
-                                                className="w-full rounded-xl bg-[#F5F5F5] p-3 text-[13px] text-[#111111]"
-                                            />
-                                        </div>
-                                        {settingsNotice && (
-                                            <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
-                                                {settingsNotice}
-                                            </p>
-                                        )}
-                                        <button
-                                            type="submit"
-                                            className="min-h-[42px] rounded-full bg-[#111111] px-6 text-[13px] font-medium text-white hover:bg-[#2B2B2B]"
-                                        >
-                                            Simpan Perubahan
-                                        </button>
-                                    </form>
-                                </section>
-                            )}
-                        </main>
-
-                        {/* Right Rail Panel (matching right column in reference photo) */}
-                        <aside aria-label="Ringkasan Aktivitas Toko" className="space-y-4 rounded-[24px] border border-[#EAEAEA] bg-[#F4F5F7] p-4 sm:p-5">
-                            {/* 3 Stacked Stat Cards */}
-                            <div className="space-y-3">
+                                </div>
                                 <button
                                     type="button"
-                                    onClick={() => setActiveSection('products')}
-                                    className="flex w-full items-center justify-between rounded-2xl bg-white p-4 text-left transition-colors hover:border-[#111111]"
+                                    onClick={() => setAddProductOpen(true)}
+                                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#18181B] px-4 text-[12.5px] font-semibold text-white hover:bg-[#2B2B2B]"
                                 >
-                                    <div className="flex items-center gap-3.5">
-                                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[#EAECEF] text-[#111111]">
-                                            <GridIcon className="h-5 w-5" />
-                                        </span>
-                                        <div>
-                                            <p className="text-[12px] text-[#595959]">Produk Aktif</p>
-                                            <p className="text-[20px] font-bold text-[#111111]">{sellerProducts.length}</p>
-                                        </div>
-                                    </div>
-                                    <ChevronDownIcon className="h-4 w-4 -rotate-90 text-[#595959]" />
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => setActiveSection('orders')}
-                                    className="flex w-full items-center justify-between rounded-2xl bg-white p-4 text-left transition-colors hover:border-[#111111]"
-                                >
-                                    <div className="flex items-center gap-3.5">
-                                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[#EAECEF] text-[#111111]">
-                                            <BagIcon className="h-5 w-5" />
-                                        </span>
-                                        <div>
-                                            <p className="text-[12px] text-[#595959]">Pesanan Perlu Diproses</p>
-                                            <p className="text-[20px] font-bold text-[#111111]">{pendingOrdersCount}</p>
-                                        </div>
-                                    </div>
-                                    <ChevronDownIcon className="h-4 w-4 -rotate-90 text-[#595959]" />
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => setActiveSection('orders')}
-                                    className="flex w-full items-center justify-between rounded-2xl bg-white p-4 text-left transition-colors hover:border-[#111111]"
-                                >
-                                    <div className="flex items-center gap-3.5">
-                                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[#EAECEF] text-[#111111]">
-                                            <UserIcon className="h-5 w-5" />
-                                        </span>
-                                        <div>
-                                            <p className="text-[12px] text-[#595959]">Total Unit Terjual</p>
-                                            <p className="text-[20px] font-bold text-[#111111]">{totalSoldUnits}</p>
-                                        </div>
-                                    </div>
-                                    <ChevronDownIcon className="h-4 w-4 -rotate-90 text-[#595959]" />
+                                    <PlusIcon className="h-4 w-4" />
+                                    <span>Tambah Produk</span>
                                 </button>
                             </div>
 
-                            {/* Recent Buyers Strip (matching "Followers" tile strip in photo) */}
-                            <div className="pt-1">
-                                <div className="mb-3 flex items-center justify-between">
-                                    <h2 className="text-[14px] font-semibold text-[#111111]">Pembeli Terbaru</h2>
-                                    <button
-                                        type="button"
-                                        onClick={() => setActiveSection('orders')}
-                                        className="text-[12px] text-[#595959] hover:text-[#111111]"
-                                    >
-                                        Lihat Semua
-                                    </button>
+                            {filteredProducts.length === 0 ? (
+                                <div className="py-12 text-center">
+                                    <p className="text-[14px] font-semibold text-[#111111]">Produk tidak ditemukan</p>
+                                    <p className="mt-1 text-[12px] text-[#595959]">
+                                        Ubah kata kunci pencarian atau tambahkan produk baru.
+                                    </p>
+                                </div>
+                            ) : (
+                                <div className="mt-4 divide-y divide-[#F0F0F0]">
+                                    {filteredProducts.map((prod) => (
+                                        <div key={prod.id} className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+                                            <div className="flex min-w-0 items-center gap-3.5">
+                                                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF]">
+                                                    <ProductVisual type={prod.visual} className="h-full w-full" />
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-[14px] font-semibold text-[#111111]">
+                                                        {prod.name}
+                                                    </p>
+                                                    <p className="text-[12px] text-[#595959]">
+                                                        {prod.category} · {prod.petType}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div className="text-right text-[13px]">
+                                                <p className="font-semibold text-[#111111]">
+                                                    {formatRupiah(prod.price)}
+                                                </p>
+                                                <p className="text-[12px] text-[#595959]">Stok: {prod.stock} unit</p>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+                    )}
+
+                    {activeSection === 'orders' && (
+                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0F0F0] pb-4">
+                                <div>
+                                    <h1 className="text-[20px] font-bold text-[#111111]">Manajemen Pesanan</h1>
+                                    <p className="mt-0.5 text-[13px] text-[#595959]">
+                                        Perbarui status pesanan dari Baru ke Dikemas, Dikirim, hingga Selesai.
+                                    </p>
                                 </div>
 
-                                <div className="grid grid-cols-3 gap-2.5">
-                                    {orders.slice(0, 3).map((ord, idx) => (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {['Semua', 'Baru', 'Dikemas', 'Dikirim', 'Selesai'].map((st) => (
                                         <button
-                                            key={ord.id}
+                                            key={st}
                                             type="button"
-                                            onClick={() => setActiveSection('orders')}
-                                            className="group relative aspect-[4/4.3] overflow-hidden rounded-2xl text-left"
+                                            onClick={() => setOrderStatusFilter(st)}
+                                            className={`min-h-[34px] rounded-full border px-3.5 text-[12px] font-medium ${
+                                                orderStatusFilter === st
+                                                    ? 'border-[#111111] bg-[#111111] text-white'
+                                                    : 'border-[#E5E5E5] bg-white text-[#595959] hover:border-[#111111]'
+                                            }`}
                                         >
-                                            <BuyerAvatarTile
-                                                initials={ord.initials}
-                                                tone={idx === 0 ? 'dark' : idx === 1 ? 'slate' : 'light'}
-                                                className="h-full w-full text-[18px]"
-                                            />
-                                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2">
-                                                <p className="truncate text-[11px] font-semibold text-white">
-                                                    {ord.buyerName.split(' ')[0]}
-                                                </p>
-                                                <p className="truncate text-[10px] text-[#D4D4D4]">{ord.petType}</p>
-                                            </div>
+                                            {st}
                                         </button>
                                     ))}
                                 </div>
                             </div>
 
-                            {/* Bottom Action Card (matching "Buy Pro Account" card adapted to Seller role rules) */}
-                            <div className="rounded-[22px] bg-white p-5 text-center">
-                                <h3 className="text-[15px] font-semibold leading-snug text-[#111111]">
-                                    Tambah Produk Perlengkapan atau Pakan Baru
-                                </h3>
-                                <p className="mt-1.5 text-[12px] leading-relaxed text-[#595959]">
-                                    Kategori obat berlabel dokter diblokir di akun Penjual umum untuk keamanan hewan.
+                            {filteredOrders.length === 0 ? (
+                                <div className="py-12 text-center">
+                                    <p className="text-[14px] font-semibold text-[#111111]">Belum ada pesanan cocok</p>
+                                </div>
+                            ) : (
+                                <div className="mt-4 space-y-3">
+                                    {filteredOrders.map((order) => (
+                                        <div
+                                            key={order.id}
+                                            className="flex flex-col justify-between gap-4 rounded-2xl border border-[#EAEAEA] p-4 sm:flex-row sm:items-center"
+                                        >
+                                            <div>
+                                                <div className="flex items-center gap-2 text-[12px] text-[#595959]">
+                                                    <span className="font-semibold text-[#111111]">{order.id}</span>
+                                                    <span>·</span>
+                                                    <span>{order.date}</span>
+                                                </div>
+                                                <p className="mt-1 text-[14px] font-semibold text-[#111111]">
+                                                    {order.productName} ({order.qty}x)
+                                                </p>
+                                                <p className="text-[12px] text-[#595959]">
+                                                    Pembeli: {order.buyerName} ({order.petType})
+                                                    {order.tracking ? ` · Resi: ${order.tracking}` : ''}
+                                                </p>
+                                            </div>
+
+                                            <div className="flex items-center gap-3">
+                                                <div className="text-left sm:text-right">
+                                                    <p className="text-[14px] font-semibold text-[#111111]">
+                                                        {formatRupiah(order.total)}
+                                                    </p>
+                                                    <p className="text-[12px] font-medium text-[#595959]">
+                                                        Status: {order.status}
+                                                    </p>
+                                                </div>
+                                                {order.status !== 'Selesai' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleAdvanceOrder(order.id)}
+                                                        className="min-h-[38px] shrink-0 rounded-xl bg-[#18181B] px-4 text-[12px] font-medium text-white hover:bg-[#2B2B2B]"
+                                                    >
+                                                        {order.status === 'Baru'
+                                                            ? 'Kemas Paket'
+                                                            : order.status === 'Dikemas'
+                                                              ? 'Kirim Pesanan'
+                                                              : 'Tandai Selesai'}
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+                    )}
+
+                    {activeSection === 'timeline' && (
+                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
+                            <div className="border-b border-[#F0F0F0] pb-4">
+                                <h1 className="text-[20px] font-bold text-[#111111]">Jadwal Pengiriman &amp; Restock</h1>
+                                <p className="mt-0.5 text-[13px] text-[#595959]">
+                                    Klik tombol progres pada tiap jadwal untuk memperbarui persentase pengerjaan batch.
                                 </p>
-                                <button
-                                    type="button"
-                                    onClick={() => setAddProductOpen(true)}
-                                    className="mt-4 min-h-[42px] w-full rounded-xl bg-[#111111] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#2B2B2B]"
-                                >
-                                    Tambah Produk Baru
-                                </button>
                             </div>
-                        </aside>
-                    </div>
-                </div>
+                            <div className="mt-4 space-y-3">
+                                {timelines.map((row) => (
+                                    <div
+                                        key={row.id}
+                                        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#EAEAEA] p-4"
+                                    >
+                                        <div>
+                                            <p className="text-[14px] font-semibold text-[#111111]">
+                                                {row.category} · {row.taskLabel}
+                                            </p>
+                                            <p className="mt-0.5 text-[12px] text-[#595959]">
+                                                {row.dateRange} · {row.meta}
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-4">
+                                            <div className="w-32">
+                                                <div className="flex justify-between text-[11px] font-semibold text-[#111111]">
+                                                    <span>Progres</span>
+                                                    <span>{row.progress}%</span>
+                                                </div>
+                                                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#E5E5E5]">
+                                                    <div
+                                                        className="h-full rounded-full bg-[#18181B]"
+                                                        style={{ width: `${row.progress}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleBoostTimeline(row.id)}
+                                                className="min-h-[36px] rounded-xl border border-[#E5E5E5] px-3.5 text-[12px] font-medium text-[#111111] hover:border-[#111111]"
+                                            >
+                                                +10% Progres
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )}
+
+                    {activeSection === 'customers' && (
+                        <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
+                            <div className="border-b border-[#F0F0F0] pb-4">
+                                <h1 className="text-[20px] font-bold text-[#111111]">Pelanggan Toko</h1>
+                                <p className="mt-0.5 text-[13px] text-[#595959]">
+                                    Daftar pemilik hewan yang telah bertransaksi di toko {storeProfile.name}.
+                                </p>
+                            </div>
+                            <div className="mt-4 divide-y divide-[#F0F0F0]">
+                                {customersSummary.map((cust) => (
+                                    <div key={cust.name} className="flex items-center justify-between gap-4 py-3.5">
+                                        <div className="flex items-center gap-3">
+                                            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#18181B] text-[12px] font-semibold text-white">
+                                                {cust.initials}
+                                            </span>
+                                            <div>
+                                                <p className="text-[14px] font-semibold text-[#111111]">{cust.name}</p>
+                                                <p className="text-[12px] text-[#595959]">
+                                                    Pemilik {cust.petType} · Terakhir pesan {cust.lastOrder}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <div className="text-right text-[13px]">
+                                            <p className="font-semibold text-[#111111]">
+                                                {formatRupiah(cust.totalSpent)}
+                                            </p>
+                                            <p className="text-[12px] text-[#595959]">{cust.orderCount} pesanan</p>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )}
+
+                    {activeSection === 'reports' && (
+                        <section className="space-y-4">
+                            <div className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
+                                <h1 className="text-[20px] font-bold text-[#111111]">Laporan Penjualan Non-Obat</h1>
+                                <p className="mt-0.5 text-[13px] text-[#595959]">
+                                    Ringkasan pendapatan bulanan berdasarkan kategori produk toko.
+                                </p>
+                                <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                    <div className="rounded-xl bg-[#FAFAFA] p-4">
+                                        <p className="text-[12px] text-[#595959]">Omzet Desember</p>
+                                        <p className="mt-1 text-[22px] font-bold text-[#111111]">Rp 24.850.000</p>
+                                    </div>
+                                    <div className="rounded-xl bg-[#FAFAFA] p-4">
+                                        <p className="text-[12px] text-[#595959]">Kategori Terlaris</p>
+                                        <p className="mt-1 text-[22px] font-bold text-[#111111]">Makanan Kucing</p>
+                                    </div>
+                                    <div className="rounded-xl bg-[#FAFAFA] p-4">
+                                        <p className="text-[12px] text-[#595959]">Tingkat Selesai Tepat Waktu</p>
+                                        <p className="mt-1 text-[22px] font-bold text-[#111111]">96.4%</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                    )}
+
+                    {activeSection === 'settings' && (
+                        <section className="space-y-5">
+                            <div>
+                                <h1 className="text-[22px] font-bold tracking-tight text-[#111111]">
+                                    Profil &amp; Pengaturan Toko
+                                </h1>
+                                <p className="mt-1 text-[13px] text-[#595959]">
+                                    Kelola akun toko, keamanan, notifikasi, bahasa, preferensi pengiriman, hingga bantuan mitra.
+                                </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+                                {/* Left Menu Column matching reference clean grouped list */}
+                                <div className="space-y-5 lg:col-span-5">
+                                    {/* Profile Summary Card */}
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setActiveSettingKey('profile');
+                                            setSettingsNotice('');
+                                        }}
+                                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border bg-white p-4 text-left transition-colors ${
+                                            activeSettingKey === 'profile'
+                                                ? 'border-[#111111]'
+                                                : 'border-[#EAEAEA] hover:border-[#BDBDBD]'
+                                        }`}
+                                    >
+                                        <div className="flex min-w-0 items-center gap-3.5">
+                                            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#18181B] text-[15px] font-semibold text-white">
+                                                {storeInitials}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="truncate text-[15px] font-bold text-[#111111]">
+                                                    {storeProfile.name}
+                                                </p>
+                                                <p className="truncate text-[12px] text-[#737373]">
+                                                    {storeProfile.email} · {storeProfile.city}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <ChevronDownIcon className="h-4 w-4 shrink-0 -rotate-90 text-[#737373]" />
+                                    </button>
+
+                                    {/* Group 1: Akun */}
+                                    <div>
+                                        <h2 className="mb-2 px-1 text-[12px] font-medium text-[#737373]">Akun</h2>
+                                        <div className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white divide-y divide-[#F1F1F1]">
+                                            {[
+                                                {
+                                                    key: 'profile',
+                                                    label: 'Kelola Profil Toko',
+                                                    value: storeProfile.city,
+                                                    icon: UserIcon,
+                                                },
+                                                {
+                                                    key: 'security',
+                                                    label: 'Kata Sandi & Keamanan',
+                                                    value: storePrefs.twoFactor ? '2FA Aktif' : 'Standar',
+                                                    icon: LockIcon,
+                                                },
+                                                {
+                                                    key: 'notifications',
+                                                    label: 'Notifikasi',
+                                                    value: `${[
+                                                        storePrefs.notifNewOrder,
+                                                        storePrefs.notifLowStock,
+                                                        storePrefs.notifReviews,
+                                                        storePrefs.notifWeeklyReport,
+                                                    ].filter(Boolean).length} aktif`,
+                                                    icon: BellIcon,
+                                                },
+                                                {
+                                                    key: 'language',
+                                                    label: 'Bahasa',
+                                                    value: storePrefs.language,
+                                                    icon: GlobeIcon,
+                                                },
+                                            ].map((row) => {
+                                                const IconComp = row.icon;
+                                                const selected = activeSettingKey === row.key;
+                                                return (
+                                                    <button
+                                                        key={row.key}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setActiveSettingKey(row.key);
+                                                            setSettingsNotice('');
+                                                        }}
+                                                        className={`flex min-h-[50px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
+                                                            selected ? 'bg-[#F7F7F8]' : 'bg-white hover:bg-[#FAFAFA]'
+                                                        }`}
+                                                    >
+                                                        <span className="flex items-center gap-3 text-[13.5px] font-medium text-[#111111]">
+                                                            <IconComp className="h-[18px] w-[18px] text-[#595959]" />
+                                                            <span>{row.label}</span>
+                                                        </span>
+                                                        <span className="flex items-center gap-2 text-[12px] text-[#737373]">
+                                                            <span>{row.value}</span>
+                                                            <ChevronDownIcon className="h-3.5 w-3.5 -rotate-90" />
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Group 2: Preferensi */}
+                                    <div>
+                                        <h2 className="mb-2 px-1 text-[12px] font-medium text-[#737373]">Preferensi</h2>
+                                        <div className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white divide-y divide-[#F1F1F1]">
+                                            {[
+                                                {
+                                                    key: 'about',
+                                                    label: 'Tentang Toko & Aturan',
+                                                    value: 'Non-Obat',
+                                                    icon: FileTextIcon,
+                                                },
+                                                {
+                                                    key: 'theme',
+                                                    label: 'Tampilan',
+                                                    value: storePrefs.themeMode,
+                                                    icon: ContrastIcon,
+                                                },
+                                                {
+                                                    key: 'shipping',
+                                                    label: 'Jadwal & Pengiriman',
+                                                    value: `${storePrefs.couriers.length} kurir`,
+                                                    icon: CalendarIcon,
+                                                },
+                                                {
+                                                    key: 'payout',
+                                                    label: 'Rekening Pencairan',
+                                                    value: `${storePrefs.bankName} ··· ${storePrefs.bankAccount.slice(-4)}`,
+                                                    icon: BagIcon,
+                                                },
+                                            ].map((row) => {
+                                                const IconComp = row.icon;
+                                                const selected = activeSettingKey === row.key;
+                                                return (
+                                                    <button
+                                                        key={row.key}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setActiveSettingKey(row.key);
+                                                            setSettingsNotice('');
+                                                        }}
+                                                        className={`flex min-h-[50px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
+                                                            selected ? 'bg-[#F7F7F8]' : 'bg-white hover:bg-[#FAFAFA]'
+                                                        }`}
+                                                    >
+                                                        <span className="flex items-center gap-3 text-[13.5px] font-medium text-[#111111]">
+                                                            <IconComp className="h-[18px] w-[18px] text-[#595959]" />
+                                                            <span>{row.label}</span>
+                                                        </span>
+                                                        <span className="flex items-center gap-2 text-[12px] text-[#737373]">
+                                                            <span>{row.value}</span>
+                                                            <ChevronDownIcon className="h-3.5 w-3.5 -rotate-90" />
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Group 3: Dukungan */}
+                                    <div>
+                                        <h2 className="mb-2 px-1 text-[12px] font-medium text-[#737373]">Dukungan</h2>
+                                        <div className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white divide-y divide-[#F1F1F1]">
+                                            {[
+                                                {
+                                                    key: 'help',
+                                                    label: 'Pusat Bantuan',
+                                                    value: '',
+                                                    icon: HelpCircleIcon,
+                                                },
+                                                {
+                                                    key: 'medicine-upgrade',
+                                                    label: 'Ajukan Penjual Obat',
+                                                    value: 'Info Izin',
+                                                    icon: ListChecksIcon,
+                                                },
+                                            ].map((row) => {
+                                                const IconComp = row.icon;
+                                                const selected = activeSettingKey === row.key;
+                                                return (
+                                                    <button
+                                                        key={row.key}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setActiveSettingKey(row.key);
+                                                            setSettingsNotice('');
+                                                        }}
+                                                        className={`flex min-h-[50px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
+                                                            selected ? 'bg-[#F7F7F8]' : 'bg-white hover:bg-[#FAFAFA]'
+                                                        }`}
+                                                    >
+                                                        <span className="flex items-center gap-3 text-[13.5px] font-medium text-[#111111]">
+                                                            <IconComp className="h-[18px] w-[18px] text-[#595959]" />
+                                                            <span>{row.label}</span>
+                                                        </span>
+                                                        <span className="flex items-center gap-2 text-[12px] text-[#737373]">
+                                                            {row.value && <span>{row.value}</span>}
+                                                            <ChevronDownIcon className="h-3.5 w-3.5 -rotate-90" />
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Right Interactive Panel for Chosen Option */}
+                                <div className="rounded-2xl border border-[#EAEAEA] bg-white p-6 lg:sticky lg:top-20 lg:col-span-7">
+                                    {activeSettingKey === 'profile' && (
+                                        <form
+                                            onSubmit={(e) => {
+                                                e.preventDefault();
+                                                setSettingsNotice('Profil toko berhasil diperbarui.');
+                                            }}
+                                            className="space-y-4"
+                                        >
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Kelola Profil Toko</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Informasi ini ditampilkan kepada pembeli pada halaman katalog Animora.
+                                                </p>
+                                            </div>
+                                            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                                <div>
+                                                    <label htmlFor="store-name" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                        Nama Toko
+                                                    </label>
+                                                    <input
+                                                        id="store-name"
+                                                        type="text"
+                                                        value={storeProfile.name}
+                                                        onChange={(e) =>
+                                                            setStoreProfile((prev) => ({ ...prev, name: e.target.value }))
+                                                        }
+                                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label htmlFor="store-email" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                        Email Toko
+                                                    </label>
+                                                    <input
+                                                        id="store-email"
+                                                        type="email"
+                                                        value={storeProfile.email}
+                                                        onChange={(e) =>
+                                                            setStoreProfile((prev) => ({ ...prev, email: e.target.value }))
+                                                        }
+                                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label htmlFor="store-city" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                        Kota Pengiriman
+                                                    </label>
+                                                    <input
+                                                        id="store-city"
+                                                        type="text"
+                                                        value={storeProfile.city}
+                                                        onChange={(e) =>
+                                                            setStoreProfile((prev) => ({ ...prev, city: e.target.value }))
+                                                        }
+                                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label htmlFor="store-hours" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                        Jam Operasional
+                                                    </label>
+                                                    <input
+                                                        id="store-hours"
+                                                        type="text"
+                                                        value={storeProfile.hours}
+                                                        onChange={(e) =>
+                                                            setStoreProfile((prev) => ({ ...prev, hours: e.target.value }))
+                                                        }
+                                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <label htmlFor="store-desc" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                    Deskripsi Toko
+                                                </label>
+                                                <textarea
+                                                    id="store-desc"
+                                                    rows={3}
+                                                    value={storeProfile.description}
+                                                    onChange={(e) =>
+                                                        setStoreProfile((prev) => ({ ...prev, description: e.target.value }))
+                                                    }
+                                                    className="w-full rounded-xl bg-[#F5F5F5] p-3 text-[13px] text-[#111111]"
+                                                />
+                                            </div>
+                                            {settingsNotice && (
+                                                <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                                    {settingsNotice}
+                                                </p>
+                                            )}
+                                            <button
+                                                type="submit"
+                                                className="min-h-[40px] rounded-xl bg-[#18181B] px-5 text-[13px] font-semibold text-white hover:bg-[#2B2B2B]"
+                                            >
+                                                Simpan Profil Toko
+                                            </button>
+                                        </form>
+                                    )}
+
+                                    {activeSettingKey === 'security' && (
+                                        <form
+                                            onSubmit={(e) => {
+                                                e.preventDefault();
+                                                if (!passwordForm.next || passwordForm.next !== passwordForm.confirm) {
+                                                    setSettingsNotice('Konfirmasi kata sandi baru belum cocok.');
+                                                    return;
+                                                }
+                                                setPasswordForm({ current: '', next: '', confirm: '' });
+                                                setSettingsNotice('Pengaturan keamanan akun berhasil diperbarui.');
+                                            }}
+                                            className="space-y-4"
+                                        >
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Kata Sandi &amp; Keamanan</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Lindungi akses dashboard penjual dengan verifikasi dua langkah.
+                                                </p>
+                                            </div>
+
+                                            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl bg-[#FAFAFA] p-4">
+                                                <div>
+                                                    <p className="text-[13px] font-semibold text-[#111111]">Verifikasi 2 Langkah (OTP)</p>
+                                                    <p className="text-[12px] text-[#595959]">Kirim kode verifikasi saat login dari perangkat baru.</p>
+                                                </div>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={storePrefs.twoFactor}
+                                                    onChange={(e) =>
+                                                        setStorePrefs((prev) => ({ ...prev, twoFactor: e.target.checked }))
+                                                    }
+                                                    className="h-4 w-4 accent-[#111111]"
+                                                />
+                                            </label>
+
+                                            <div className="space-y-3 pt-1">
+                                                <input
+                                                    type="password"
+                                                    placeholder="Kata sandi saat ini"
+                                                    value={passwordForm.current}
+                                                    onChange={(e) =>
+                                                        setPasswordForm((prev) => ({ ...prev, current: e.target.value }))
+                                                    }
+                                                    className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px]"
+                                                />
+                                                <input
+                                                    type="password"
+                                                    placeholder="Kata sandi baru"
+                                                    value={passwordForm.next}
+                                                    onChange={(e) =>
+                                                        setPasswordForm((prev) => ({ ...prev, next: e.target.value }))
+                                                    }
+                                                    className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px]"
+                                                />
+                                                <input
+                                                    type="password"
+                                                    placeholder="Konfirmasi kata sandi baru"
+                                                    value={passwordForm.confirm}
+                                                    onChange={(e) =>
+                                                        setPasswordForm((prev) => ({ ...prev, confirm: e.target.value }))
+                                                    }
+                                                    className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px]"
+                                                />
+                                            </div>
+                                            {settingsNotice && (
+                                                <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                                    {settingsNotice}
+                                                </p>
+                                            )}
+                                            <button
+                                                type="submit"
+                                                className="min-h-[40px] rounded-xl bg-[#18181B] px-5 text-[13px] font-semibold text-white"
+                                            >
+                                                Perbarui Kata Sandi
+                                            </button>
+                                        </form>
+                                    )}
+
+                                    {activeSettingKey === 'notifications' && (
+                                        <div className="space-y-4">
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Notifikasi Toko</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Pilih pemberitahuan yang ingin Anda terima secara langsung.
+                                                </p>
+                                            </div>
+                                            <div className="space-y-2.5">
+                                                {[
+                                                    {
+                                                        key: 'notifNewOrder',
+                                                        title: 'Pesanan Baru Masuk',
+                                                        desc: 'Notifikasi cepat setiap kali pelanggan memesan produk.',
+                                                    },
+                                                    {
+                                                        key: 'notifLowStock',
+                                                        title: 'Peringatan Stok Menipis',
+                                                        desc: 'Ingatkan saat stok produk tersisa 10 unit atau kurang.',
+                                                    },
+                                                    {
+                                                        key: 'notifReviews',
+                                                        title: 'Ulasan & Chat Pembeli',
+                                                        desc: 'Beritahu saat ada pertanyaan produk dari pemilik hewan.',
+                                                    },
+                                                    {
+                                                        key: 'notifWeeklyReport',
+                                                        title: 'Ringkasan Laporan Mingguan',
+                                                        desc: 'Kirim rekap penjualan non-obat setiap Senin pagi.',
+                                                    },
+                                                ].map((item) => (
+                                                    <label
+                                                        key={item.key}
+                                                        className="flex cursor-pointer items-center justify-between gap-4 rounded-xl bg-[#FAFAFA] p-4"
+                                                    >
+                                                        <div>
+                                                            <p className="text-[13px] font-semibold text-[#111111]">{item.title}</p>
+                                                            <p className="text-[12px] text-[#595959]">{item.desc}</p>
+                                                        </div>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={Boolean(storePrefs[item.key])}
+                                                            onChange={(e) => {
+                                                                setStorePrefs((prev) => ({
+                                                                    ...prev,
+                                                                    [item.key]: e.target.checked,
+                                                                }));
+                                                                setSettingsNotice('Preferensi notifikasi disimpan.');
+                                                            }}
+                                                            className="h-4 w-4 accent-[#111111]"
+                                                        />
+                                                    </label>
+                                                ))}
+                                            </div>
+                                            {settingsNotice && (
+                                                <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                                    {settingsNotice}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {activeSettingKey === 'language' && (
+                                        <div className="space-y-4">
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Bahasa &amp; Format</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Pilih bahasa antarmuka dashboard penjual Animora.
+                                                </p>
+                                            </div>
+                                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                                {[
+                                                    { value: 'Indonesia', desc: 'Bahasa Indonesia (Mata Uang IDR / Rp)' },
+                                                    { value: 'English', desc: 'English (Currency IDR / Rp)' },
+                                                ].map((lang) => (
+                                                    <button
+                                                        key={lang.value}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setStorePrefs((prev) => ({ ...prev, language: lang.value }));
+                                                            setSettingsNotice(`Bahasa dashboard diatur ke ${lang.value}.`);
+                                                        }}
+                                                        className={`rounded-xl border p-4 text-left transition-colors ${
+                                                            storePrefs.language === lang.value
+                                                                ? 'border-[#111111] bg-[#FAFAFA]'
+                                                                : 'border-[#E5E5E5] bg-white hover:border-[#111111]'
+                                                        }`}
+                                                    >
+                                                        <p className="text-[13.5px] font-semibold text-[#111111]">{lang.value}</p>
+                                                        <p className="mt-1 text-[11.5px] text-[#595959]">{lang.desc}</p>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            {settingsNotice && (
+                                                <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                                    {settingsNotice}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {activeSettingKey === 'about' && (
+                                        <div className="space-y-4">
+                                            <h2 className="text-[17px] font-bold text-[#111111]">Tentang Toko &amp; Aturan Ekosistem</h2>
+                                            <p className="text-[13px] leading-relaxed text-[#595959]">
+                                                Akun <strong>Penjual Perlengkapan</strong> pada Animora berfokus menyediakan produk harian non-obat yang aman bagi hewan peliharaan (Makanan, Perlengkapan, dan Aksesoris).
+                                            </p>
+                                            <div className="rounded-xl bg-[#FAFAFA] p-4 text-[12.5px] text-[#595959] space-y-2">
+                                                <p className="font-semibold text-[#111111]">Ketentuan Kepatuhan Katalog:</p>
+                                                <ul className="list-disc space-y-1 pl-4">
+                                                    <li>Produk kategori Obat Dokter diblokir otomatis pada role Penjual reguler.</li>
+                                                    <li>Setiap kemasan makanan wajib mencantumkan tanggal kedaluwarsa yang jelas.</li>
+                                                    <li>Pesanan harian wajib diproses maksimal 1x24 jam hari kerja.</li>
+                                                </ul>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {activeSettingKey === 'theme' && (
+                                        <div className="space-y-4">
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Tampilan Dashboard</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Sesuaikan tema monokrom dan kepadatan kartu analitik Anda.
+                                                </p>
+                                            </div>
+                                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                                {[
+                                                    { value: 'Terang', desc: 'Tampilan monokrom terang bersih sesuai standar Animora.' },
+                                                    { value: 'Ringkas', desc: 'Tata letak kartu ringkas untuk layar monitor kecil.' },
+                                                ].map((mode) => (
+                                                    <button
+                                                        key={mode.value}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setStorePrefs((prev) => ({ ...prev, themeMode: mode.value }));
+                                                            setSettingsNotice(`Tampilan diatur ke mode ${mode.value}.`);
+                                                        }}
+                                                        className={`rounded-xl border p-4 text-left ${
+                                                            storePrefs.themeMode === mode.value
+                                                                ? 'border-[#111111] bg-[#FAFAFA]'
+                                                                : 'border-[#E5E5E5] bg-white hover:border-[#111111]'
+                                                        }`}
+                                                    >
+                                                        <p className="text-[13.5px] font-semibold text-[#111111]">{mode.value}</p>
+                                                        <p className="mt-1 text-[11.5px] text-[#595959]">{mode.desc}</p>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            {settingsNotice && (
+                                                <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                                    {settingsNotice}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {activeSettingKey === 'shipping' && (
+                                        <div className="space-y-4">
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Jadwal &amp; Pengiriman</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Atur jasa ekspedisi aktif dan batas jam pemrosesan pesanan hari yang sama.
+                                                </p>
+                                            </div>
+                                            <div>
+                                                <p className="mb-2 text-[12px] font-semibold text-[#111111]">Kurir Aktif</p>
+                                                <div className="flex flex-wrap gap-2">
+                                                    {['JNE Reguler', 'SiCepat', 'Anteraja', 'Instan Kota'].map((courier) => {
+                                                        const active = storePrefs.couriers.includes(courier);
+                                                        return (
+                                                            <button
+                                                                key={courier}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setStorePrefs((prev) => ({
+                                                                        ...prev,
+                                                                        couriers: active
+                                                                            ? prev.couriers.filter((c) => c !== courier)
+                                                                            : [...prev.couriers, courier],
+                                                                    }));
+                                                                    setSettingsNotice('Daftar kurir pengiriman diperbarui.');
+                                                                }}
+                                                                className={`min-h-[36px] rounded-full border px-4 text-[12px] font-medium ${
+                                                                    active
+                                                                        ? 'border-[#111111] bg-[#18181B] text-white'
+                                                                        : 'border-[#E5E5E5] bg-white text-[#595959]'
+                                                                }`}
+                                                            >
+                                                                {courier}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <label htmlFor="cutoff-select" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                    Batas Kirim Hari yang Sama
+                                                </label>
+                                                <select
+                                                    id="cutoff-select"
+                                                    value={storePrefs.sameDayCutoff}
+                                                    onChange={(e) => {
+                                                        setStorePrefs((prev) => ({ ...prev, sameDayCutoff: e.target.value }));
+                                                        setSettingsNotice('Batas jam kirim hari yang sama disimpan.');
+                                                    }}
+                                                    className="min-h-[40px] rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] font-medium text-[#111111]"
+                                                >
+                                                    <option value="13:00 WIB">13:00 WIB</option>
+                                                    <option value="15:00 WIB">15:00 WIB</option>
+                                                    <option value="17:00 WIB">17:00 WIB</option>
+                                                </select>
+                                            </div>
+                                            {settingsNotice && (
+                                                <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                                    {settingsNotice}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {activeSettingKey === 'payout' && (
+                                        <form
+                                            onSubmit={(e) => {
+                                                e.preventDefault();
+                                                setSettingsNotice('Rekening pencairan dana toko berhasil disimpan.');
+                                            }}
+                                            className="space-y-4"
+                                        >
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Rekening Pencairan Dana</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Atur rekening tujuan dan siklus transfer hasil penjualan toko Anda.
+                                                </p>
+                                            </div>
+                                            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                                <div>
+                                                    <label htmlFor="bank-name" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                        Nama Bank
+                                                    </label>
+                                                    <select
+                                                        id="bank-name"
+                                                        value={storePrefs.bankName}
+                                                        onChange={(e) =>
+                                                            setStorePrefs((prev) => ({ ...prev, bankName: e.target.value }))
+                                                        }
+                                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3 text-[13px]"
+                                                    >
+                                                        <option value="BCA">Bank BCA</option>
+                                                        <option value="Mandiri">Bank Mandiri</option>
+                                                        <option value="BNI">Bank BNI</option>
+                                                        <option value="BRI">Bank BRI</option>
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label htmlFor="bank-acc" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                        Nomor Rekening
+                                                    </label>
+                                                    <input
+                                                        id="bank-acc"
+                                                        type="text"
+                                                        value={storePrefs.bankAccount}
+                                                        onChange={(e) =>
+                                                            setStorePrefs((prev) => ({ ...prev, bankAccount: e.target.value }))
+                                                        }
+                                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px]"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <label htmlFor="payout-cycle" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                    Siklus Pencairan
+                                                </label>
+                                                <select
+                                                    id="payout-cycle"
+                                                    value={storePrefs.payoutCycle}
+                                                    onChange={(e) =>
+                                                        setStorePrefs((prev) => ({ ...prev, payoutCycle: e.target.value }))
+                                                    }
+                                                    className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3 text-[13px]"
+                                                >
+                                                    <option value="Mingguan (Setiap Senin)">Mingguan (Setiap Senin)</option>
+                                                    <option value="Otomatis Saat Pesanan Selesai">Otomatis Saat Pesanan Selesai</option>
+                                                    <option value="Manual Penarikan">Manual Penarikan</option>
+                                                </select>
+                                            </div>
+                                            {settingsNotice && (
+                                                <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                                    {settingsNotice}
+                                                </p>
+                                            )}
+                                            <button
+                                                type="submit"
+                                                className="min-h-[40px] rounded-xl bg-[#18181B] px-5 text-[13px] font-semibold text-white"
+                                            >
+                                                Simpan Rekening
+                                            </button>
+                                        </form>
+                                    )}
+
+                                    {activeSettingKey === 'help' && (
+                                        <form
+                                            onSubmit={(e) => {
+                                                e.preventDefault();
+                                                if (!helpTicketText.trim()) return;
+                                                setHelpTicketText('');
+                                                setSettingsNotice('Pesan bantuan dikirim ke tim dukungan mitra Animora.');
+                                            }}
+                                            className="space-y-4"
+                                        >
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Pusat Bantuan Penjual</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Kirim pertanyaan seputar pengiriman, kendala resi, atau pencairan dana toko.
+                                                </p>
+                                            </div>
+                                            <textarea
+                                                rows={3}
+                                                value={helpTicketText}
+                                                onChange={(e) => setHelpTicketText(e.target.value)}
+                                                placeholder="Tuliskan kendala atau pertanyaan Anda untuk tim Animora..."
+                                                className="w-full rounded-xl bg-[#F5F5F5] p-3.5 text-[13px] text-[#111111]"
+                                            />
+                                            {settingsNotice && (
+                                                <p className="rounded-xl bg-[#F5F5F5] px-3.5 py-2 text-[12px] font-medium text-[#111111]">
+                                                    {settingsNotice}
+                                                </p>
+                                            )}
+                                            <button
+                                                type="submit"
+                                                className="min-h-[40px] rounded-xl bg-[#18181B] px-5 text-[13px] font-semibold text-white"
+                                            >
+                                                Kirim ke Tim Dukungan
+                                            </button>
+                                        </form>
+                                    )}
+
+                                    {activeSettingKey === 'medicine-upgrade' && (
+                                        <div className="space-y-4">
+                                            <div>
+                                                <h2 className="text-[17px] font-bold text-[#111111]">Pengajuan Penjual Obat Terverifikasi</h2>
+                                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                                    Untuk menyalurkan produk kategori Obat Dokter, akun Anda wajib lolos verifikasi izin oleh Admin Animora.
+                                                </p>
+                                            </div>
+                                            <div className="rounded-xl bg-[#FAFAFA] p-4 text-[12.5px] text-[#595959] space-y-1.5">
+                                                <p className="font-semibold text-[#111111]">Dokumen yang Disiapkan:</p>
+                                                <p>1. Nomor izin apotek hewan / SIPA atau STRV penanggung jawab medis.</p>
+                                                <p>2. Komitmen penyertaan label dokter, dosis, dan peringatan di setiap SKU obat.</p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => onNavigatePath('/register')}
+                                                className="min-h-[40px] rounded-xl bg-[#18181B] px-5 text-[13px] font-semibold text-white hover:bg-[#2B2B2B]"
+                                            >
+                                                Buka Pendaftaran Mitra Terverifikasi
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </section>
+                    )}
+                </main>
             </div>
 
             {/* Add Non-Medicine Product Modal */}
@@ -994,13 +2446,13 @@ export default function SellerDashboardPage({
                                 <button
                                     type="button"
                                     onClick={() => setAddProductOpen(false)}
-                                    className="min-h-[42px] rounded-full border border-[#E5E5E5] px-5 text-[13px] font-medium text-[#111111]"
+                                    className="min-h-[42px] rounded-xl border border-[#E5E5E5] px-5 text-[13px] font-medium text-[#111111]"
                                 >
                                     Batal
                                 </button>
                                 <button
                                     type="submit"
-                                    className="min-h-[42px] rounded-full bg-[#111111] px-6 text-[13px] font-semibold text-white hover:bg-[#2B2B2B]"
+                                    className="min-h-[42px] rounded-xl bg-[#18181B] px-6 text-[13px] font-semibold text-white hover:bg-[#2B2B2B]"
                                 >
                                     Simpan ke Katalog
                                 </button>

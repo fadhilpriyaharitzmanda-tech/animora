@@ -1,25 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { formatRupiah } from '../data/animoraData';
-import { submitArticleComment } from '../services/api';
 import { EducationVisual } from './EducationVisuals';
-import { CameraIcon, ChatIcon, CloseIcon } from './Icons';
-import { ProductVisual } from './ProductVisuals';
+import { ChatIcon, CloseIcon, PlusIcon } from './Icons';
 
-export default function EducationPage({
-    articles,
-    onAddArticle,
-    onAddComment,
-    products,
-    currentUser,
-    onOpenProduct,
-    onAddToCart,
-    onOpenMoraAi,
-}) {
+export default function EducationPage({ articles, onAddArticle, onOpenArticleDetail }) {
     const [selectedCategory, setSelectedCategory] = useState('Semua');
     const [showAllGrid, setShowAllGrid] = useState(false);
-    const [activeArticleId, setActiveArticleId] = useState(null);
-    const [newCommentText, setNewCommentText] = useState('');
-    const [commentFeedback, setCommentFeedback] = useState('');
 
     // New discussion topic modal state
     const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -29,17 +14,7 @@ export default function EducationPage({
     const [topicBody, setTopicBody] = useState('');
     const [topicError, setTopicError] = useState('');
 
-    const articleDialogRef = useRef(null);
     const createDialogRef = useRef(null);
-
-    const activeArticle = articles.find((a) => a.id === activeArticleId) || null;
-
-    useEffect(() => {
-        const el = articleDialogRef.current;
-        if (!el) return;
-        if (activeArticle && !el.open) el.showModal();
-        else if (!activeArticle && el.open) el.close();
-    }, [activeArticle]);
 
     useEffect(() => {
         const el = createDialogRef.current;
@@ -58,37 +33,6 @@ export default function EducationPage({
     });
 
     const gridArticles = showAllGrid ? filteredLatest : filteredLatest.slice(0, 6);
-
-    const handlePostComment = async (e) => {
-        e.preventDefault();
-        if (!activeArticle) return;
-        const text = newCommentText.trim();
-        if (!text) {
-            setCommentFeedback('Tulis komentar atau pertanyaan terlebih dahulu.');
-            return;
-        }
-
-        const authorName = currentUser?.name || 'Pengguna Animora';
-        const authorRole = currentUser?.roleLabel || 'User';
-
-        await submitArticleComment({
-            slug: activeArticle.slug,
-            author: authorName,
-            role: authorRole,
-            text,
-        });
-
-        onAddComment(activeArticle.id, {
-            id: `c-${Date.now()}`,
-            author: authorName,
-            role: authorRole,
-            time: 'Baru saja',
-            text,
-        });
-
-        setNewCommentText('');
-        setCommentFeedback('');
-    };
 
     const handleCreateTopic = (e) => {
         e.preventDefault();
@@ -119,13 +63,13 @@ export default function EducationPage({
         setTopicBody('');
         setTopicError('');
         setCreateModalOpen(false);
-        setActiveArticleId(created.id);
+        onOpenArticleDetail(created);
     };
 
     return (
-        <main className="mx-auto w-full max-w-[1280px] px-6 pb-20 sm:px-8 lg:px-12">
+        <main className="mx-auto w-full max-w-[1280px] px-4 pb-24 sm:px-8 lg:px-12 md:pb-20">
             {/* Top Centered Heading matching "Our Insightful Blog" reference */}
-            <section className="pt-4 pb-12">
+            <section className="pt-2 pb-10 sm:pt-4 sm:pb-12">
                 <div className="mx-auto max-w-2xl text-center">
                     <h1 className="text-[30px] font-bold tracking-tight text-[#111111] md:text-[36px]">
                         Edukasi &amp;{' '}
@@ -139,13 +83,13 @@ export default function EducationPage({
                     </p>
                 </div>
 
-                {/* Featured Split Layout: 1 Big Left Overlay Card + 3 Right Horizontal Cards */}
-                <div className="mt-9 grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {/* Featured Split Layout: full-bleed main banner at top on mobile + 3 Right Horizontal Cards */}
+                <div className="mt-7 grid grid-cols-1 gap-5 sm:mt-9 lg:grid-cols-12 lg:gap-6">
                     {featuredMain && (
-                        <article className="group relative min-h-[340px] overflow-hidden rounded-2xl bg-[#1F2227] lg:col-span-7">
+                        <article className="group relative -mx-4 min-h-[260px] overflow-hidden rounded-none bg-[#1F2227] sm:mx-0 sm:min-h-[340px] sm:rounded-2xl lg:col-span-7">
                             <button
                                 type="button"
-                                onClick={() => setActiveArticleId(featuredMain.id)}
+                                onClick={() => onOpenArticleDetail(featuredMain)}
                                 className="block h-full w-full text-left"
                             >
                                 <EducationVisual
@@ -177,7 +121,7 @@ export default function EducationPage({
                             >
                                 <button
                                     type="button"
-                                    onClick={() => setActiveArticleId(item.id)}
+                                    onClick={() => onOpenArticleDetail(item)}
                                     className="aspect-[4/3] w-28 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF] sm:w-32"
                                     aria-label={`Baca ${item.title}`}
                                 >
@@ -186,7 +130,7 @@ export default function EducationPage({
                                 <div className="min-w-0 flex-1 pr-1">
                                     <button
                                         type="button"
-                                        onClick={() => setActiveArticleId(item.id)}
+                                        onClick={() => onOpenArticleDetail(item)}
                                         className="text-left"
                                     >
                                         <h3 className="line-clamp-2 text-[14px] font-semibold leading-snug text-[#111111] hover:underline">
@@ -198,7 +142,7 @@ export default function EducationPage({
                                     </p>
                                     <button
                                         type="button"
-                                        onClick={() => setActiveArticleId(item.id)}
+                                        onClick={() => onOpenArticleDetail(item)}
                                         className="mt-2 text-[12px] font-semibold text-[#111111] hover:underline underline-offset-4"
                                     >
                                         Baca &amp; Diskusi
@@ -225,30 +169,32 @@ export default function EducationPage({
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        {categories.map((cat) => {
-                            const active = selectedCategory === cat;
-                            return (
-                                <button
-                                    key={cat}
-                                    type="button"
-                                    onClick={() => setSelectedCategory(cat)}
-                                    aria-pressed={active}
-                                    className={`min-h-[38px] rounded-full border px-4 text-[12px] font-medium transition-colors ${
-                                        active
-                                            ? 'border-[#111111] bg-[#111111] text-white'
-                                            : 'border-[#E5E5E5] bg-white text-[#595959] hover:border-[#111111] hover:text-[#111111]'
-                                    }`}
-                                >
-                                    {cat}
-                                </button>
-                            );
-                        })}
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-end">
+                        <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
+                            {categories.map((cat) => {
+                                const active = selectedCategory === cat;
+                                return (
+                                    <button
+                                        key={cat}
+                                        type="button"
+                                        onClick={() => setSelectedCategory(cat)}
+                                        aria-pressed={active}
+                                        className={`min-h-[36px] rounded-full border px-2 text-center text-[11.5px] font-medium transition-colors sm:min-h-[38px] sm:px-4 sm:text-[12px] ${
+                                            active
+                                                ? 'border-[#111111] bg-[#111111] text-white'
+                                                : 'border-[#E5E5E5] bg-white text-[#595959] hover:border-[#111111] hover:text-[#111111]'
+                                        }`}
+                                    >
+                                        {cat}
+                                    </button>
+                                );
+                            })}
+                        </div>
 
                         <button
                             type="button"
                             onClick={() => setCreateModalOpen(true)}
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#111111] px-4 text-[12px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
+                            className="hidden min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#111111] px-4 text-[12px] font-medium text-white transition-colors hover:bg-[#2B2B2B] md:inline-flex"
                         >
                             <ChatIcon className="h-3.5 w-3.5" />
                             <span>Buat Diskusi</span>
@@ -256,44 +202,44 @@ export default function EducationPage({
                     </div>
                 </div>
 
-                {/* 3-Column Cards Grid */}
-                <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {/* 2-Column Mobile / 3-Column Desktop Cards Grid */}
+                <div className="mt-6 grid grid-cols-2 gap-3 sm:mt-8 sm:gap-5 lg:grid-cols-3 lg:gap-6">
                     {gridArticles.map((article) => (
                         <article
                             key={article.id}
-                            className="flex flex-col overflow-hidden rounded-2xl border border-[#E5E5E5] bg-white transition-colors hover:border-[#111111]"
+                            className="flex flex-col overflow-hidden rounded-xl border border-[#E5E5E5] bg-white transition-colors hover:border-[#111111] sm:rounded-2xl"
                         >
                             <button
                                 type="button"
-                                onClick={() => setActiveArticleId(article.id)}
+                                onClick={() => onOpenArticleDetail(article)}
                                 aria-label={`Baca artikel ${article.title}`}
                                 className="aspect-[16/10] w-full overflow-hidden bg-[#EAECEF]"
                             >
                                 <EducationVisual type={article.visual} className="h-full w-full object-cover" />
                             </button>
-                            <div className="flex flex-1 flex-col justify-between p-5">
+                            <div className="flex flex-1 flex-col justify-between p-3 sm:p-5">
                                 <div>
                                     <button
                                         type="button"
-                                        onClick={() => setActiveArticleId(article.id)}
+                                        onClick={() => onOpenArticleDetail(article)}
                                         className="text-left"
                                     >
-                                        <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-[#111111] hover:underline">
+                                        <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-[#111111] hover:underline sm:text-[15px]">
                                             {article.title}
                                         </h3>
                                     </button>
-                                    <p className="mt-2 text-[12px] text-[#595959]">
+                                    <p className="mt-1.5 text-[11px] text-[#595959] sm:mt-2 sm:text-[12px]">
                                         {article.date} · {article.comments.length} komentar
                                     </p>
                                 </div>
 
-                                <div className="mt-4">
+                                <div className="mt-3 sm:mt-4">
                                     <button
                                         type="button"
-                                        onClick={() => setActiveArticleId(article.id)}
-                                        className="text-[12px] font-semibold text-[#111111] hover:underline underline-offset-4"
+                                        onClick={() => onOpenArticleDetail(article)}
+                                        className="text-[11.5px] font-semibold text-[#111111] hover:underline underline-offset-4 sm:text-[12px]"
                                     >
-                                        Baca &amp; Diskusikan
+                                        Baca &amp; Diskusi
                                     </button>
                                 </div>
                             </div>
@@ -313,179 +259,6 @@ export default function EducationPage({
                     </div>
                 )}
             </section>
-
-            {/* Article Reader & Community Discussion Dialog */}
-            <dialog
-                ref={articleDialogRef}
-                aria-label={activeArticle?.title || 'Detail Artikel Edukasi'}
-                onCancel={(e) => {
-                    e.preventDefault();
-                    setActiveArticleId(null);
-                }}
-                onClick={(e) => {
-                    if (e.target === articleDialogRef.current) setActiveArticleId(null);
-                }}
-                className="animora-dialog m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl border-0 bg-transparent p-0 text-[#111111]"
-            >
-                {activeArticle && (
-                    <div className="flex max-h-[90dvh] flex-col rounded-2xl border border-[#E5E5E5] bg-white">
-                        <div className="flex items-center justify-between border-b border-[#E5E5E5] px-6 py-4">
-                            <span className="text-[12px] font-semibold text-[#595959]">
-                                {activeArticle.category} · {activeArticle.petType} · {activeArticle.readTime}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => setActiveArticleId(null)}
-                                aria-label="Tutup artikel"
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#595959] hover:bg-[#F5F5F5] hover:text-[#111111]"
-                            >
-                                <CloseIcon className="h-4 w-4" />
-                            </button>
-                        </div>
-
-                        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
-                            <div>
-                                <h2 className="text-[22px] font-bold leading-snug text-[#111111]">
-                                    {activeArticle.title}
-                                </h2>
-                                <p className="mt-1.5 text-[12px] text-[#595959]">{activeArticle.date}</p>
-                            </div>
-
-                            <div className="aspect-[16/9] w-full overflow-hidden rounded-2xl bg-[#EAECEF]">
-                                <EducationVisual
-                                    type={activeArticle.visual}
-                                    darkMood={activeArticle.featured}
-                                    className="h-full w-full object-cover"
-                                />
-                            </div>
-
-                            <div className="space-y-3 text-[14px] leading-[1.75] text-[#111111]">
-                                {activeArticle.content.map((paragraph, index) => (
-                                    <p key={index}>{paragraph}</p>
-                                ))}
-                            </div>
-
-                            {/* Related Products */}
-                            {activeArticle.relatedProductIds?.length > 0 && (
-                                <div className="rounded-2xl bg-[#F5F5F5] p-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <p className="text-[13px] font-semibold text-[#111111]">
-                                            Produk Terkait di Katalog Animora
-                                        </p>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setActiveArticleId(null);
-                                                onOpenMoraAi();
-                                            }}
-                                            className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#111111] hover:underline"
-                                        >
-                                            <CameraIcon className="h-3.5 w-3.5" />
-                                            <span>Cek lewat Mora AI</span>
-                                        </button>
-                                    </div>
-                                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                        {activeArticle.relatedProductIds
-                                            .map((id) => products.find((p) => p.id === id))
-                                            .filter(Boolean)
-                                            .map((prod) => (
-                                                <div
-                                                    key={prod.id}
-                                                    className="flex items-center justify-between gap-3 rounded-xl bg-white p-2.5"
-                                                >
-                                                    <div className="flex min-w-0 items-center gap-2.5">
-                                                        <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-[#EAECEF]">
-                                                            <ProductVisual type={prod.visual} className="h-full w-full" />
-                                                        </div>
-                                                        <div className="min-w-0">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setActiveArticleId(null);
-                                                                    onOpenProduct(prod);
-                                                                }}
-                                                                className="block truncate text-left text-[12px] font-semibold text-[#111111] hover:underline"
-                                                            >
-                                                                {prod.name}
-                                                            </button>
-                                                            <p className="text-[11px] text-[#595959]">
-                                                                {formatRupiah(prod.price)}
-                                                            </p>
-                                                        </div>
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => onAddToCart(prod)}
-                                                        className="shrink-0 rounded-full bg-[#111111] px-3 py-1 text-[11px] font-medium text-white"
-                                                    >
-                                                        Tambah
-                                                    </button>
-                                                </div>
-                                            ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Community Discussion Section */}
-                            <div className="border-t border-[#E5E5E5] pt-5">
-                                <h3 className="text-[15px] font-semibold text-[#111111]">
-                                    Ruang Diskusi ({activeArticle.comments.length})
-                                </h3>
-
-                                <div className="mt-3 space-y-3">
-                                    {activeArticle.comments.length === 0 ? (
-                                        <p className="rounded-xl bg-[#F5F5F5] p-4 text-[12px] text-[#595959]">
-                                            Belum ada komentar. Jadilah yang pertama membagikan pengalaman atau pertanyaan pada topik ini.
-                                        </p>
-                                    ) : (
-                                        activeArticle.comments.map((comment) => (
-                                            <div key={comment.id} className="rounded-xl border border-[#E5E5E5] p-3.5">
-                                                <div className="flex items-center justify-between gap-2 text-[12px]">
-                                                    <span className="font-semibold text-[#111111]">
-                                                        {comment.author}{' '}
-                                                        <span className="font-normal text-[#595959]">
-                                                            ({comment.role})
-                                                        </span>
-                                                    </span>
-                                                    <span className="text-[11px] text-[#737373]">{comment.time}</span>
-                                                </div>
-                                                <p className="mt-1.5 text-[13px] leading-relaxed text-[#595959]">
-                                                    {comment.text}
-                                                </p>
-                                            </div>
-                                        ))
-                                    )}
-                                </div>
-
-                                <form onSubmit={handlePostComment} className="mt-4 space-y-2.5">
-                                    <label htmlFor="article-comment-input" className="sr-only">
-                                        Tulis komentar diskusi
-                                    </label>
-                                    <textarea
-                                        id="article-comment-input"
-                                        rows={2}
-                                        value={newCommentText}
-                                        onChange={(e) => setNewCommentText(e.target.value)}
-                                        placeholder="Tulis pertanyaan atau pengalaman perawatan hewan Anda..."
-                                        className="w-full rounded-xl bg-[#F5F5F5] p-3 text-[13px] text-[#111111] placeholder:text-[#737373]"
-                                    />
-                                    {commentFeedback && (
-                                        <p className="text-[12px] text-[#991B1B]">{commentFeedback}</p>
-                                    )}
-                                    <div className="flex justify-end">
-                                        <button
-                                            type="submit"
-                                            className="min-h-[40px] rounded-full bg-[#111111] px-5 text-[12px] font-medium text-white hover:bg-[#2B2B2B]"
-                                        >
-                                            Kirim Komentar
-                                        </button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </dialog>
 
             {/* Create New Discussion Topic Dialog */}
             <dialog
@@ -590,6 +363,16 @@ export default function EducationPage({
                     </div>
                 )}
             </dialog>
+            {/* Fixed Floating + Button on mobile bottom-right above bottom navbar */}
+            <button
+                type="button"
+                onClick={() => setCreateModalOpen(true)}
+                aria-label="Buat topik diskusi baru"
+                title="Buat Diskusi"
+                className="fixed right-4 bottom-20 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#18181B] text-white shadow-[0_8px_24px_rgba(17,17,17,0.22)] transition-transform hover:scale-105 md:hidden"
+            >
+                <PlusIcon className="h-5 w-5" />
+            </button>
         </main>
     );
 }
