@@ -53,6 +53,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isGoogleLoading, setIsGoogleLoading] = useState(false);
     const [googleVerifiedEmail, setGoogleVerifiedEmail] = useState('');
+    const [googleProof, setGoogleProof] = useState('');
     const [feedback, setFeedback] = useState({ type: '', message: '' });
 
     // Step 1 fields
@@ -94,6 +95,9 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
         if (prefill.email) {
             setEmail(prefill.email);
             setGoogleVerifiedEmail(prefill.email);
+        }
+        if (prefill.googleProof) {
+            setGoogleProof(prefill.googleProof);
         }
         setFeedback({
             type: 'info',
@@ -184,6 +188,7 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
             email: email.trim(),
             password,
             authProvider: isGooglePrefilled ? 'google' : 'email',
+            googleProof: isGooglePrefilled ? googleProof : '',
             phone: phone.trim(),
             city: city.trim(),
             petFocus,
@@ -221,6 +226,8 @@ export default function RegisterPage({ onNavigatePath, onRegisterSuccess }) {
             vetSupervisor: res.data.vetSupervisor || vetSupervisor.trim() || undefined,
             specialty: res.data.specialty || specialty.trim() || undefined,
             verificationStatus: res.data.verificationStatus,
+            hasToken: Boolean(res.token),
+            registrationMessage: res.message || '',
         });
     };
 

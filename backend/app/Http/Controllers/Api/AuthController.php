@@ -9,10 +9,13 @@ use App\Http\Controllers\Controller;
 use App\Models\ApiToken;
 use App\Models\PetType;
 use App\Models\User;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -37,28 +40,20 @@ class AuthController extends Controller
             ->whereRaw('LOWER(email) = ?', [$email])
             ->first();
 
+        if ($user && ! $user->password && $user->auth_provider === 'google') {
+            return response()->json([
+                'message' => 'Akun ini terdaftar menggunakan Google. Silakan klik Masuk dengan Google.',
+            ], 422);
+        }
+
         if (! $user || ! $user->password || ! Hash::check($validated['password'], $user->password)) {
             return response()->json([
                 'message' => 'Email atau kata sandi tidak valid.',
             ], 401);
         }
 
-        if (! $user->is_active) {
-            return response()->json([
-                'message' => 'Akun Anda sedang dinonaktifkan. Hubungi Administrator Animora.',
-            ], 403);
-        }
-
-        if ($user->role === UserRole::Admin) {
-            return response()->json([
-                'message' => 'Akun Admin wajib masuk melalui portal /admin/login.',
-            ], 403);
-        }
-
-        if ($user->role->value !== $validated['role']) {
-            return response()->json([
-                'message' => "Akun ini terdaftar sebagai {$user->role->label()}, silakan pilih jenis akun yang sesuai.",
-            ], 422);
+        if ($accessError = $this->validatePortalAccess($user, $validated['role'])) {
+            return response()->json(['message' => $accessError['message']], $accessError['status']);
         }
 
         $token = $user->createApiToken('portal-login');
@@ -122,11 +117,20 @@ class AuthController extends Controller
      */
     public function register(Request $request): JsonResponse
     {
+        $rawEmail = mb_strtolower(trim((string) $request->input('email', '')));
+        $verifiedGoogleProof = $this->parseGoogleOnboardingProof(
+            (string) $request->input('googleProof', ''),
+            $rawEmail,
+        );
+
         $validated = $request->validate([
             'role' => ['required', 'string', Rule::in(UserRole::portalValues())],
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')],
-            'password' => ['required', 'string', 'min:4', 'max:150'],
+            'password' => $verifiedGoogleProof !== null
+                ? ['nullable', 'string', 'min:4', 'max:150']
+                : ['required', 'string', 'min:4', 'max:150'],
+            'googleProof' => ['nullable', 'string'],
             'phone' => ['nullable', 'string', 'max:30'],
             'city' => ['nullable', 'string', 'max:80'],
             'petFocus' => ['nullable', 'string', 'max:50'],
@@ -151,13 +155,16 @@ class AuthController extends Controller
         }
 
         $role = UserRole::from($validated['role']);
+        $passwordValue = ! empty($validated['password']) ? $validated['password'] : null;
 
-        $user = DB::transaction(function () use ($validated, $role, $documentPath): User {
+        $user = DB::transaction(function () use ($validated, $role, $documentPath, $verifiedGoogleProof, $passwordValue): User {
             $user = User::query()->create([
                 'name' => $validated['name'],
                 'email' => mb_strtolower(trim($validated['email'])),
-                'password' => $validated['password'],
-                'auth_provider' => 'email',
+                'password' => $passwordValue,
+                'google_id' => $verifiedGoogleProof['sub'] ?? null,
+                'google_avatar_url' => $verifiedGoogleProof['avatar'] ?? null,
+                'auth_provider' => $verifiedGoogleProof !== null ? 'google' : 'email',
                 'role' => $role,
                 'phone' => $validated['phone'] ?? null,
                 'city' => $validated['city'] ?? 'Indonesia',
@@ -213,12 +220,15 @@ class AuthController extends Controller
             return $user->load(['store', 'expertProfile']);
         });
 
-        $token = $user->createApiToken('portal-register');
+        $requiresAdminVerification = $role === UserRole::MedicineSeller || $role === UserRole::Expert;
+        $token = $requiresAdminVerification ? null : $user->createApiToken('portal-register');
 
         return response()->json([
             'data' => $this->formatUserPayload($user),
             'token' => $token,
-            'message' => 'Pendaftaran akun berhasil disimpan ke database.',
+            'message' => $requiresAdminVerification
+                ? 'Pendaftaran diterima dan menunggu verifikasi Admin sebelum dapat masuk ke portal mitra.'
+                : 'Pendaftaran akun berhasil disimpan ke database.',
         ], 201);
     }
 
@@ -256,11 +266,12 @@ class AuthController extends Controller
     }
 
     /**
-     * Placeholder endpoint for Google OAuth redirect until Google Cloud Console credentials are supplied.
+     * Build the Google Cloud Console OAuth 2.0 authorization redirect URL.
      */
     public function googleRedirect(Request $request): JsonResponse
     {
         $role = (string) $request->query('role', UserRole::User->value);
+        $mode = (string) $request->query('mode', 'login');
 
         if ($role === UserRole::Admin->value) {
             return response()->json([
@@ -268,15 +279,22 @@ class AuthController extends Controller
             ], 422);
         }
 
-        if (empty(config('services.google.client_id')) || empty(config('services.google.client_secret'))) {
+        if (
+            empty(config('services.google.client_id')) ||
+            empty(config('services.google.client_secret')) ||
+            empty(config('services.google.redirect'))
+        ) {
             return response()->json([
-                'message' => 'Integrasi Google Cloud Console belum dikonfigurasi pada server.',
+                'message' => 'Integrasi Google Cloud Console belum dikonfigurasi pada server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET kosong).',
             ], 503);
         }
 
+        $safeRole = in_array($role, UserRole::portalValues(), true) ? $role : UserRole::User->value;
+        $safeMode = in_array($mode, ['login', 'register'], true) ? $mode : 'login';
+
         $state = encrypt([
-            'role' => in_array($role, UserRole::portalValues(), true) ? $role : UserRole::User->value,
-            'mode' => (string) $request->query('mode', 'login'),
+            'role' => $safeRole,
+            'mode' => $safeMode,
             'issued_at' => now()->timestamp,
         ]);
 
@@ -296,29 +314,441 @@ class AuthController extends Controller
     }
 
     /**
-     * Placeholder callback route for future Google Cloud Console OAuth integration.
+     * Handle Google OAuth 2.0 callback, exchange authorization code, and redirect back to frontend SPA.
      */
-    public function googleCallback(): JsonResponse
+    public function googleCallback(Request $request): RedirectResponse
     {
-        return response()->json([
-            'message' => 'Integrasi Google Cloud Console belum dikonfigurasi pada server.',
-        ], 503);
+        $fallbackPath = '/login';
+
+        if ($request->filled('error')) {
+            return $this->frontendRedirectError(
+                $fallbackPath,
+                'Otorisasi Google dibatalkan atau ditolak oleh pengguna.',
+            );
+        }
+
+        if (
+            empty(config('services.google.client_id')) ||
+            empty(config('services.google.client_secret')) ||
+            empty(config('services.google.redirect'))
+        ) {
+            return $this->frontendRedirectError(
+                $fallbackPath,
+                'Konfigurasi Google Cloud Console pada server belum lengkap.',
+            );
+        }
+
+        $code = (string) $request->query('code', '');
+        $rawState = (string) $request->query('state', '');
+
+        if ($code === '' || $rawState === '') {
+            return $this->frontendRedirectError(
+                $fallbackPath,
+                'Parameter callback OAuth Google tidak valid.',
+            );
+        }
+
+        try {
+            $state = decrypt($rawState);
+        } catch (DecryptException) {
+            return $this->frontendRedirectError(
+                $fallbackPath,
+                'State sesi Google OAuth tidak valid atau telah diubah.',
+            );
+        }
+
+        if (
+            ! is_array($state) ||
+            empty($state['issued_at']) ||
+            (now()->timestamp - (int) $state['issued_at']) > 900
+        ) {
+            return $this->frontendRedirectError(
+                $fallbackPath,
+                'Sesi otorisasi Google telah kedaluwarsa. Silakan ulangi kembali.',
+            );
+        }
+
+        $requestedRole = in_array($state['role'] ?? '', UserRole::portalValues(), true)
+            ? (string) $state['role']
+            : UserRole::User->value;
+        $mode = ($state['mode'] ?? 'login') === 'register' ? 'register' : 'login';
+        $targetPath = $mode === 'register' ? '/register' : '/login';
+
+        $tokenResponse = Http::asForm()->timeout(10)->post('https://oauth2.googleapis.com/token', [
+            'code' => $code,
+            'client_id' => config('services.google.client_id'),
+            'client_secret' => config('services.google.client_secret'),
+            'redirect_uri' => config('services.google.redirect'),
+            'grant_type' => 'authorization_code',
+        ]);
+
+        if (! $tokenResponse->successful() || empty($tokenResponse->json('access_token'))) {
+            return $this->frontendRedirectError(
+                $targetPath,
+                'Gagal menukar authorization code dengan token Google.',
+            );
+        }
+
+        $profileResponse = Http::withToken((string) $tokenResponse->json('access_token'))
+            ->timeout(10)
+            ->get('https://openidconnect.googleapis.com/v1/userinfo');
+
+        if (! $profileResponse->successful()) {
+            return $this->frontendRedirectError(
+                $targetPath,
+                'Gagal membaca profil akun dari Google.',
+            );
+        }
+
+        $profile = $profileResponse->json();
+        $googleSub = trim((string) ($profile['sub'] ?? ''));
+        $email = mb_strtolower(trim((string) ($profile['email'] ?? '')));
+        $emailVerified = filter_var($profile['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $name = trim((string) ($profile['name'] ?? '')) ?: Str::before($email, '@');
+        $avatarUrl = $profile['picture'] ?? null;
+
+        if ($googleSub === '' || $email === '' || ! $emailVerified) {
+            return $this->frontendRedirectError(
+                $targetPath,
+                'Akun Google harus memiliki email yang telah terverifikasi.',
+            );
+        }
+
+        /** @var User|null $user */
+        $user = User::query()
+            ->with(['store', 'expertProfile'])
+            ->where(function ($query) use ($googleSub, $email): void {
+                $query->where('google_id', $googleSub)
+                    ->orWhereRaw('LOWER(email) = ?', [$email]);
+            })
+            ->first();
+
+        if ($user !== null) {
+            if ($accessError = $this->validatePortalAccess($user, $requestedRole)) {
+                return $this->frontendRedirectError($targetPath, $accessError['message']);
+            }
+
+            $user->forceFill([
+                'google_id' => $user->google_id ?: $googleSub,
+                'google_avatar_url' => $avatarUrl ?: $user->google_avatar_url,
+                'email_verified_at' => $user->email_verified_at ?: now(),
+            ])->saveQuietly();
+
+            $apiToken = $user->createApiToken('google-oauth');
+
+            return $this->frontendRedirectSuccess('/login', $user, $apiToken);
+        }
+
+        if ($mode === 'login' && $requestedRole === UserRole::User->value) {
+            $newUser = User::query()->create([
+                'name' => $name,
+                'email' => $email,
+                'password' => null,
+                'google_id' => $googleSub,
+                'google_avatar_url' => $avatarUrl,
+                'auth_provider' => 'google',
+                'role' => UserRole::User,
+                'city' => 'Indonesia',
+                'email_verified_at' => now(),
+                'is_active' => true,
+            ]);
+
+            $apiToken = $newUser->createApiToken('google-oauth');
+
+            return $this->frontendRedirectSuccess('/login', $newUser, $apiToken);
+        }
+
+        $googleProof = encrypt([
+            'sub' => $googleSub,
+            'email' => $email,
+            'name' => $name,
+            'avatar' => $avatarUrl,
+            'role' => $requestedRole,
+            'issued_at' => now()->timestamp,
+        ]);
+
+        $frontendBase = rtrim((string) config('services.frontend.url', 'http://localhost:5173'), '/');
+        $params = http_build_query([
+            'google_onboarding' => '1',
+            'google_email' => $email,
+            'google_name' => $name,
+            'google_role' => $requestedRole,
+            'google_proof' => $googleProof,
+        ]);
+
+        return redirect()->away("{$frontendBase}/register?{$params}");
     }
 
     /**
-     * Placeholder endpoint for Google ID token sign-in.
+     * Verify a Google ID Token directly from Google Identity Services and issue an Animora Bearer token.
      */
     public function googleToken(Request $request): JsonResponse
     {
-        if ($request->input('role') === UserRole::Admin->value) {
+        $role = (string) $request->input('role', UserRole::User->value);
+
+        if ($role === UserRole::Admin->value) {
             return response()->json([
                 'message' => 'Login Google dinonaktifkan untuk akun Admin.',
             ], 422);
         }
 
+        if (empty(config('services.google.client_id'))) {
+            return response()->json([
+                'message' => 'GOOGLE_CLIENT_ID belum dikonfigurasi pada server.',
+            ], 503);
+        }
+
+        $validated = $request->validate([
+            'role' => ['required', 'string', Rule::in(UserRole::portalValues())],
+            'credential' => ['required', 'string'],
+        ]);
+
+        $verifyResponse = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', [
+            'id_token' => $validated['credential'],
+        ]);
+
+        if (! $verifyResponse->successful()) {
+            return response()->json([
+                'message' => 'Token Google Sign-In tidak valid atau telah kedaluwarsa.',
+            ], 401);
+        }
+
+        $claims = $verifyResponse->json();
+        $audience = (string) ($claims['aud'] ?? '');
+        $googleSub = trim((string) ($claims['sub'] ?? ''));
+        $email = mb_strtolower(trim((string) ($claims['email'] ?? '')));
+        $emailVerified = filter_var($claims['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $name = trim((string) ($claims['name'] ?? '')) ?: Str::before($email, '@');
+        $avatarUrl = $claims['picture'] ?? null;
+
+        if (
+            $audience !== (string) config('services.google.client_id') ||
+            $googleSub === '' ||
+            $email === '' ||
+            ! $emailVerified
+        ) {
+            return response()->json([
+                'message' => 'Identitas Google tidak cocok dengan aplikasi Animora atau email belum terverifikasi.',
+            ], 401);
+        }
+
+        /** @var User|null $user */
+        $user = User::query()
+            ->with(['store', 'expertProfile'])
+            ->where(function ($query) use ($googleSub, $email): void {
+                $query->where('google_id', $googleSub)
+                    ->orWhereRaw('LOWER(email) = ?', [$email]);
+            })
+            ->first();
+
+        if ($user !== null) {
+            if ($accessError = $this->validatePortalAccess($user, $validated['role'])) {
+                return response()->json(['message' => $accessError['message']], $accessError['status']);
+            }
+
+            $user->forceFill([
+                'google_id' => $user->google_id ?: $googleSub,
+                'google_avatar_url' => $avatarUrl ?: $user->google_avatar_url,
+                'email_verified_at' => $user->email_verified_at ?: now(),
+            ])->saveQuietly();
+
+            $token = $user->createApiToken('google-id-token');
+
+            return response()->json([
+                'data' => $this->formatUserPayload($user),
+                'token' => $token,
+                'message' => 'Login Google berhasil.',
+            ]);
+        }
+
+        if ($validated['role'] !== UserRole::User->value) {
+            return response()->json([
+                'message' => 'Akun mitra/pakar baru wajib melengkapi formulir registrasi dan berkas verifikasi Admin terlebih dahulu.',
+                'needsOnboarding' => true,
+                'googleProof' => encrypt([
+                    'sub' => $googleSub,
+                    'email' => $email,
+                    'name' => $name,
+                    'avatar' => $avatarUrl,
+                    'role' => $validated['role'],
+                    'issued_at' => now()->timestamp,
+                ]),
+            ], 422);
+        }
+
+        $newUser = User::query()->create([
+            'name' => $name,
+            'email' => $email,
+            'password' => null,
+            'google_id' => $googleSub,
+            'google_avatar_url' => $avatarUrl,
+            'auth_provider' => 'google',
+            'role' => UserRole::User,
+            'city' => 'Indonesia',
+            'email_verified_at' => now(),
+            'is_active' => true,
+        ]);
+
+        $token = $newUser->createApiToken('google-id-token');
+
         return response()->json([
-            'message' => 'Integrasi Google Cloud Console belum dikonfigurasi pada server.',
-        ], 503);
+            'data' => $this->formatUserPayload($newUser),
+            'token' => $token,
+            'message' => 'Akun Google berhasil didaftarkan dan masuk.',
+        ], 201);
+    }
+
+    /**
+     * Validate active state, portal role match, and Admin verification requirements for login.
+     *
+     * @return array{status: int, message: string}|null
+     */
+    private function validatePortalAccess(User $user, string $requestedRole): ?array
+    {
+        if (! $user->is_active) {
+            return [
+                'status' => 403,
+                'message' => 'Akun Anda sedang dinonaktifkan. Hubungi Administrator Animora.',
+            ];
+        }
+
+        if ($user->role === UserRole::Admin) {
+            return [
+                'status' => 403,
+                'message' => 'Akun Admin wajib masuk melalui portal /admin/login.',
+            ];
+        }
+
+        if ($user->role->value !== $requestedRole) {
+            return [
+                'status' => 422,
+                'message' => "Akun ini terdaftar sebagai {$user->role->label()}, silakan pilih jenis akun yang sesuai.",
+            ];
+        }
+
+        if ($user->role === UserRole::MedicineSeller) {
+            $store = $user->store;
+            if (! $store || $store->verification_status === VerificationStatus::Rejected) {
+                $reason = $store?->rejection_reason ? " ({$store->rejection_reason})" : '';
+
+                return [
+                    'status' => 403,
+                    'message' => "Pengajuan akun Penjual Obat Anda ditolak Admin{$reason}. Hubungi Administrator Animora untuk peninjauan ulang.",
+                ];
+            }
+
+            if ($store->verification_status !== VerificationStatus::Verified) {
+                return [
+                    'status' => 403,
+                    'message' => 'Akun Penjual Obat Anda masih menunggu verifikasi Admin. Anda dapat login setelah izin apotek disetujui.',
+                ];
+            }
+
+            if (! $store->is_active) {
+                return [
+                    'status' => 403,
+                    'message' => 'Toko apotek Anda sedang dinonaktifkan oleh Administrator Animora.',
+                ];
+            }
+        }
+
+        if ($user->role === UserRole::Seller && $user->store) {
+            if (! $user->store->is_active || $user->store->verification_status === VerificationStatus::Rejected) {
+                return [
+                    'status' => 403,
+                    'message' => 'Toko Anda sedang dinonaktifkan atau ditolak oleh Administrator Animora.',
+                ];
+            }
+        }
+
+        if ($user->role === UserRole::Expert) {
+            $profile = $user->expertProfile;
+            if (! $profile || $profile->verification_status === VerificationStatus::Rejected) {
+                $reason = $profile?->rejection_reason ? " ({$profile->rejection_reason})" : '';
+
+                return [
+                    'status' => 403,
+                    'message' => "Pengajuan Ahli Pakar Anda ditolak Admin{$reason}. Hubungi Administrator Animora untuk peninjauan ulang.",
+                ];
+            }
+
+            if ($profile->verification_status !== VerificationStatus::Verified) {
+                return [
+                    'status' => 403,
+                    'message' => 'Profil Ahli Pakar Anda masih menunggu verifikasi sertifikat STRV oleh Admin. Anda dapat login setelah disetujui.',
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Decrypt and verify a short-lived Google onboarding proof matching the registration email.
+     *
+     * @return array{sub: string, email: string, name: string, avatar: ?string}|null
+     */
+    private function parseGoogleOnboardingProof(string $rawProof, string $email): ?array
+    {
+        if ($rawProof === '' || $email === '') {
+            return null;
+        }
+
+        try {
+            $payload = decrypt($rawProof);
+        } catch (DecryptException) {
+            return null;
+        }
+
+        if (
+            ! is_array($payload) ||
+            empty($payload['sub']) ||
+            empty($payload['email']) ||
+            empty($payload['issued_at']) ||
+            (now()->timestamp - (int) $payload['issued_at']) > 1800
+        ) {
+            return null;
+        }
+
+        if (mb_strtolower(trim((string) $payload['email'])) !== $email) {
+            return null;
+        }
+
+        return [
+            'sub' => (string) $payload['sub'],
+            'email' => mb_strtolower(trim((string) $payload['email'])),
+            'name' => (string) ($payload['name'] ?? ''),
+            'avatar' => isset($payload['avatar']) ? (string) $payload['avatar'] : null,
+        ];
+    }
+
+    /**
+     * Redirect back to the React frontend with an OAuth error message.
+     */
+    private function frontendRedirectError(string $path, string $message): RedirectResponse
+    {
+        $frontendBase = rtrim((string) config('services.frontend.url', 'http://localhost:5173'), '/');
+        $query = http_build_query(['oauth_error' => $message]);
+
+        return redirect()->away("{$frontendBase}{$path}?{$query}");
+    }
+
+    /**
+     * Redirect back to the React frontend with the authenticated Google session parameters.
+     */
+    private function frontendRedirectSuccess(string $path, User $user, string $token): RedirectResponse
+    {
+        $payload = $this->formatUserPayload($user);
+        $frontendBase = rtrim((string) config('services.frontend.url', 'http://localhost:5173'), '/');
+        $query = http_build_query([
+            'google_token' => $token,
+            'google_email' => $payload['email'],
+            'google_name' => $payload['name'],
+            'google_role' => $payload['role'],
+            'google_verification_status' => $payload['verificationStatus'],
+        ]);
+
+        return redirect()->away("{$frontendBase}{$path}?{$query}");
     }
 
     /**

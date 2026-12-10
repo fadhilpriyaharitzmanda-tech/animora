@@ -12,6 +12,7 @@ import {
     PaperclipIcon,
     PlusIcon,
     SidebarToggleIcon,
+    TrashIcon,
 } from './Icons';
 import { ProductVisual } from './ProductVisuals';
 
@@ -64,10 +65,24 @@ function TemplateBadgeIcon({ type }) {
     );
 }
 
+function formatHistoryTime(rawDate) {
+    if (!rawDate) return 'Baru saja';
+    if (typeof rawDate === 'string' && !rawDate.includes('T') && !rawDate.includes('-')) {
+        return rawDate;
+    }
+    const parsed = new Date(rawDate);
+    if (Number.isNaN(parsed.getTime())) return 'Tersimpan';
+    return parsed.toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+    });
+}
+
 export default function MoraAiPage({
     products,
     experts,
     currentUser,
+    aiHistory = null,
     initialPreset,
     onBackHome,
     onNavigatePath,
@@ -76,18 +91,32 @@ export default function MoraAiPage({
     onAddToCart,
     onConsultExpert,
     onScanRecorded,
+    onDeleteHistory,
+    onClearHistory,
 }) {
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const [petType, setPetType] = useState(initialPreset?.petType || 'Kucing');
     const [promptText, setPromptText] = useState('');
-    const [attachedImage, setAttachedImage] = useState(null); // { url, name }
+    const [attachedImage, setAttachedImage] = useState(null); // { url, name, file }
     const [activePresetId, setActivePresetId] = useState(initialPreset?.id || 'scan-skin');
+    const [activeHistoryId, setActiveHistoryId] = useState(null);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
+    const [analyzingWithImage, setAnalyzingWithImage] = useState(false);
     const [messages, setMessages] = useState([]);
-    const [historyList, setHistoryList] = useState([
+    const [localHistoryList, setLocalHistoryList] = useState([
         { id: 'h-1', label: 'Iritasi Kulit Kucing', presetId: 'scan-skin', time: 'Hari ini' },
         { id: 'h-2', label: 'Mata Berair Ringan', presetId: 'scan-eye', time: 'Kemarin' },
     ]);
+
+    const historyList = Array.isArray(aiHistory)
+        ? aiHistory.map((item) => ({
+              id: item.id,
+              label: item.title || 'Hasil Analisis AI',
+              presetId: item.presetId || 'scan-skin',
+              time: formatHistoryTime(item.createdAt),
+              diagnosis: item,
+          }))
+        : localHistoryList;
 
     // Live camera state
     const [cameraOpen, setCameraOpen] = useState(false);
@@ -191,7 +220,16 @@ export default function MoraAiPage({
         if (!ctx) return;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-        setAttachedImage({ url: dataUrl, name: 'kamera-mora-ai.jpg' });
+        canvas.toBlob(
+            (blob) => {
+                const file = blob
+                    ? new File([blob], 'kamera-mora-ai.jpg', { type: 'image/jpeg' })
+                    : null;
+                setAttachedImage({ url: dataUrl, name: 'kamera-mora-ai.jpg', file });
+            },
+            'image/jpeg',
+            0.9
+        );
         handleCloseCamera();
     };
 
@@ -225,6 +263,7 @@ export default function MoraAiPage({
         setMessages((prev) => [...prev, userEntry]);
         setPromptText('');
         setAttachedImage(null);
+        setAnalyzingWithImage(Boolean(imageUrl || imageFile));
         setIsAnalyzing(true);
 
         const response = await submitAiScan({
@@ -239,24 +278,43 @@ export default function MoraAiPage({
         const aiEntry = {
             id: `msg-a-${Date.now()}`,
             role: 'assistant',
-            title: presetObj.label,
+            title: response.data?.title || presetObj.label,
             data: response.data,
         };
 
         setMessages((prev) => [...prev, aiEntry]);
         setIsAnalyzing(false);
+        setAnalyzingWithImage(false);
 
-        setHistoryList((prev) => {
-            const exists = prev.some((h) => h.label === presetObj.label);
-            if (exists) return prev;
-            return [{ id: `h-${Date.now()}`, label: presetObj.label, presetId: chosenPresetId, time: 'Baru saja' }, ...prev];
-        });
+        const resolvedTitle = response.data?.title || presetObj.label;
+        const resolvedId = response.data?.id || aiEntry.id;
+
+        setActiveHistoryId(resolvedId);
+
+        if (!Array.isArray(aiHistory)) {
+            setLocalHistoryList((prev) => [
+                {
+                    id: resolvedId,
+                    label: resolvedTitle,
+                    presetId: chosenPresetId,
+                    time: 'Baru saja',
+                    diagnosis: {
+                        id: resolvedId,
+                        title: resolvedTitle,
+                        petType: pet,
+                        notes: userEntry.text,
+                        ...response.data,
+                    },
+                },
+                ...prev,
+            ]);
+        }
 
         if (onScanRecorded) {
             onScanRecorded({
-                id: aiEntry.id,
-                createdAt: 'Baru saja',
-                title: presetObj.label,
+                id: resolvedId,
+                createdAt: response.data?.createdAt || 'Baru saja',
+                title: resolvedTitle,
                 petType: pet,
                 notes: userEntry.text,
                 ...response.data,
@@ -288,23 +346,92 @@ export default function MoraAiPage({
     };
 
     const handleNewScan = () => {
+        setActiveHistoryId(null);
         setMessages([]);
         setPromptText('');
         setAttachedImage(null);
     };
 
+    const handleSelectHistory = (item) => {
+        setActiveHistoryId(item.id);
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+            setSidebarOpen(false);
+        }
+
+        if (item.diagnosis?.summary) {
+            const diag = item.diagnosis;
+            setPetType(diag.petType || 'Kucing');
+            setMessages([
+                {
+                    id: `hist-u-${item.id}`,
+                    role: 'user',
+                    petType: diag.petType || 'Kucing',
+                    text: diag.notes || diag.title || 'Analisis kondisi hewan',
+                    imageUrl: '',
+                },
+                {
+                    id: `hist-a-${item.id}`,
+                    role: 'assistant',
+                    title: diag.title || item.label,
+                    data: diag,
+                },
+            ]);
+            return;
+        }
+
+        const found =
+            AI_SCAN_PRESETS.find((p) => p.id === item.presetId) ||
+            AI_SCAN_PRESETS[0];
+        runAnalysis({
+            presetId: found.id,
+            pet: found.petType,
+            text: found.notes,
+            imageUrl: '',
+        });
+    };
+
+    const handleDeleteHistoryItem = (e, itemId) => {
+        e.stopPropagation();
+        if (String(activeHistoryId) === String(itemId)) {
+            handleNewScan();
+        }
+        if (onDeleteHistory) {
+            onDeleteHistory(itemId);
+        }
+        if (!Array.isArray(aiHistory)) {
+            setLocalHistoryList((prev) => prev.filter((item) => String(item.id) !== String(itemId)));
+        }
+    };
+
+    const handleClearAllHistory = () => {
+        handleNewScan();
+        if (onClearHistory) {
+            onClearHistory();
+        }
+        if (!Array.isArray(aiHistory)) {
+            setLocalHistoryList([]);
+        }
+    };
+
     const greetingName = currentUser?.name ? `, ${currentUser.name}` : '';
 
     return (
-        <div className="flex min-h-[100dvh] w-full bg-[#FAF9F8] text-[#111111]">
-            {/* Collapsible Left Sidebar: only Obrolan Baru + Riwayat */}
+        <div className="flex h-[100dvh] w-full overflow-hidden bg-[#FAF9F8] text-[#111111]">
+            {sidebarOpen && (
+                <div
+                    onClick={() => setSidebarOpen(false)}
+                    className="fixed inset-0 z-20 bg-black/30 lg:hidden"
+                />
+            )}
+
+            {/* Collapsible Left Sidebar: stays fixed while chat area scrolls independently */}
             {sidebarOpen && (
                 <aside
                     aria-label="Sidebar Mora AI"
-                    className="fixed inset-y-0 left-0 z-30 flex w-[256px] shrink-0 flex-col border-r border-[#EAEAEA] bg-[#FFFFFF] p-4 lg:static"
+                    className="fixed inset-y-0 left-0 z-30 flex h-full w-[264px] shrink-0 flex-col overflow-hidden border-r border-[#EAEAEA] bg-[#FFFFFF] p-4 lg:static"
                 >
                     {/* Sidebar Top Brand + Close button */}
-                    <div className="flex items-center justify-between px-1 pt-1">
+                    <div className="flex shrink-0 items-center justify-between px-1 pt-1">
                         <button
                             type="button"
                             onClick={handleNewScan}
@@ -329,7 +456,7 @@ export default function MoraAiPage({
                     </div>
 
                     {/* Obrolan Baru CTA */}
-                    <div className="mt-5">
+                    <div className="mt-5 shrink-0">
                         <button
                             type="button"
                             onClick={handleNewScan}
@@ -341,44 +468,73 @@ export default function MoraAiPage({
                     </div>
 
                     {/* Riwayat Obrolan & Scan */}
-                    <div className="mt-6 flex-1 overflow-y-auto">
-                        <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
-                            Riwayat
-                        </p>
-                        <div className="mt-2 space-y-1">
-                            {historyList.map((item) => (
+                    <div className="mt-6 flex min-h-0 flex-1 flex-col">
+                        <div className="flex items-center justify-between gap-2 px-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                                Riwayat ({historyList.length})
+                            </p>
+                            {historyList.length > 0 && (
                                 <button
-                                    key={item.id}
                                     type="button"
-                                    onClick={() => {
-                                        const found =
-                                            AI_SCAN_PRESETS.find((p) => p.id === item.presetId) ||
-                                            AI_SCAN_PRESETS[0];
-                                        runAnalysis({
-                                            presetId: found.id,
-                                            pet: found.petType,
-                                            text: found.notes,
-                                            imageUrl: '',
-                                        });
-                                    }}
-                                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[12.5px] text-[#595959] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
+                                    onClick={handleClearAllHistory}
+                                    className="text-[11px] font-semibold text-[#737373] transition-colors hover:text-[#991B1B]"
                                 >
-                                    <span className="flex min-w-0 items-center gap-2.5">
-                                        <HistoryIcon className="h-3.5 w-3.5 shrink-0" />
-                                        <span className="truncate font-medium">{item.label}</span>
-                                    </span>
-                                    <span className="shrink-0 text-[10px] text-[#737373]">{item.time}</span>
+                                    Hapus Semua
                                 </button>
-                            ))}
+                            )}
+                        </div>
+                        <div className="mt-2 flex-1 space-y-1 overflow-y-auto pr-1">
+                            {historyList.length === 0 ? (
+                                <p className="rounded-xl bg-[#FAFAFA] px-3 py-3 text-[12px] text-[#737373]">
+                                    Belum ada riwayat chat. Mulai obrolan baru di sebelah kanan.
+                                </p>
+                            ) : (
+                                historyList.map((item) => {
+                                    const isSelected = String(activeHistoryId) === String(item.id);
+                                    return (
+                                        <div
+                                            key={item.id}
+                                            className={`group flex items-center gap-1 rounded-xl px-2.5 py-2 transition-colors ${
+                                                isSelected
+                                                    ? 'bg-[#EAECEF] text-[#111111]'
+                                                    : 'text-[#595959] hover:bg-[#F5F5F5] hover:text-[#111111]'
+                                            }`}
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={() => handleSelectHistory(item)}
+                                                className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left text-[12.5px]"
+                                            >
+                                                <span className="flex min-w-0 items-center gap-2">
+                                                    <HistoryIcon className="h-3.5 w-3.5 shrink-0" />
+                                                    <span className="truncate font-medium">{item.label}</span>
+                                                </span>
+                                                <span className="shrink-0 text-[10px] text-[#737373]">
+                                                    {item.time}
+                                                </span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => handleDeleteHistoryItem(e, item.id)}
+                                                title={`Hapus riwayat ${item.label}`}
+                                                aria-label={`Hapus riwayat ${item.label}`}
+                                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#737373] transition-colors hover:bg-white hover:text-[#991B1B] sm:opacity-60 sm:group-hover:opacity-100"
+                                            >
+                                                <TrashIcon className="h-3.5 w-3.5" />
+                                            </button>
+                                        </div>
+                                    );
+                                })
+                            )}
                         </div>
                     </div>
                 </aside>
             )}
 
             {/* Main Mora AI Workspace */}
-            <div className="relative flex min-h-[100dvh] flex-1 flex-col justify-between bg-[radial-gradient(circle_at_top_right,#F4ECE8_0%,#FAF9F8_42%,#FAF9F8_100%)]">
-                {/* Top Minimal Bar: Sidebar Toggle + Always-accessible Simple Back Button */}
-                <header className="sticky top-0 z-20 flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-[radial-gradient(circle_at_top_right,#F4ECE8_0%,#FAF9F8_42%,#FAF9F8_100%)]">
+                {/* Top Pinned Bar */}
+                <header className="z-20 flex shrink-0 items-center justify-between gap-3 px-4 py-3 sm:px-6">
                     <div className="flex items-center gap-2">
                         <button
                             type="button"
@@ -422,7 +578,12 @@ export default function MoraAiPage({
                 </header>
 
                 {/* Center Scrollable Content */}
-                <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 py-6 sm:px-8">
+                <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+                    <div
+                        className={`mx-auto flex min-h-full w-full max-w-4xl flex-col ${
+                            messages.length === 0 ? 'justify-center' : 'justify-start'
+                        }`}
+                    >
                     {messages.length === 0 ? (
                         /* Welcome Screen matching SETO reference + Mora AI Mascot + 3 Template Columns */
                         <div className="flex flex-col items-center text-center">
@@ -596,13 +757,16 @@ export default function MoraAiPage({
 
                             {isAnalyzing && (
                                 <div className="rounded-2xl border border-[#E5E5E5] bg-white p-5 text-[13px] text-[#595959]">
-                                    Mora AI sedang menganalisis foto dan gejala hewan Anda...
+                                    {analyzingWithImage
+                                        ? 'Mora AI sedang menganalisis gambar dan masalah hewan Anda...'
+                                        : 'Mora AI sedang menganalisis pertanyaan Anda...'}
                                 </div>
                             )}
 
                             <div ref={threadEndRef} />
                         </div>
                     )}
+                    </div>
                 </main>
 
                 {/* Live Camera Capture Modal / Inline Drawer */}
@@ -673,8 +837,8 @@ export default function MoraAiPage({
                     </div>
                 )}
 
-                {/* Bottom Sticky Composer Box matching SETO reference */}
-                <div className="sticky bottom-0 z-10 w-full px-4 pt-2 pb-5 sm:px-8">
+                {/* Bottom Pinned Composer Box matching SETO reference */}
+                <div className="z-10 w-full shrink-0 px-4 pt-2 pb-5 sm:px-8">
                     <form
                         onSubmit={handleSubmit}
                         className="mx-auto w-full max-w-3xl rounded-2xl border border-[#E5E5E5] bg-white p-3.5 shadow-[0_6px_24px_rgba(17,17,17,0.04)] focus-within:border-[#111111] focus-within:ring-1 focus-within:ring-[#111111]"

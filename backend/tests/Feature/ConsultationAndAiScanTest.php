@@ -14,6 +14,7 @@ use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -103,7 +104,11 @@ class ConsultationAndAiScanTest extends TestCase
 
         $consultationId = $hireResponse->json('data.id');
 
-        // Unverified expert middleware rejects pending expert on approval route
+        // Unverified expert middleware rejects pending expert on dashboard & approval routes
+        $this->actingAs($pendingExpertUser, 'api')
+            ->getJson('/api/expert/dashboard')
+            ->assertForbidden();
+
         $this->actingAs($pendingExpertUser, 'api')
             ->postJson("/api/expert/consultations/{$consultationId}/approve")
             ->assertForbidden();
@@ -170,5 +175,124 @@ class ConsultationAndAiScanTest extends TestCase
         $this->actingAs($intruder, 'api')
             ->getJson("/api/consultations/{$consultation->id}/messages")
             ->assertForbidden();
+    }
+
+    public function test_ai_scan_uses_gemini_multimodal_api_when_configured(): void
+    {
+        Storage::fake('local');
+
+        config([
+            'services.gemini.api_key' => 'test-gemini-api-key',
+            'services.gemini.model' => 'gemini-3.5-flash-lite',
+        ]);
+
+        $catPet = PetType::factory()->create(['name' => 'Kucing', 'slug' => 'kucing']);
+        $category = Category::factory()->create(['name' => 'Perlengkapan', 'slug' => 'perlengkapan']);
+        $store = Store::factory()->create();
+
+        $matchedProduct = Product::factory()->create([
+            'store_id' => $store->id,
+            'category_id' => $category->id,
+            'pet_type_id' => $catPet->id,
+            'name' => 'Spray Antiseptik Jamur Kulit Kucing',
+            'is_active' => true,
+            'is_medicine' => false,
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                [
+                                    'text' => json_encode([
+                                        'title' => 'Indikasi Dermatitis Jamur Ringan',
+                                        'urgency' => 'monitor_and_consult',
+                                        'summary' => 'Terlihat area kemerahan melingkar yang mengarah pada dermatitis ringan.',
+                                        'solutions' => [
+                                            'Bersihkan area kulit secara lembut.',
+                                            'Jaga area kulit tetap kering.',
+                                        ],
+                                        'keywords' => ['jamur', 'antiseptik'],
+                                    ], JSON_THROW_ON_ERROR),
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $customer = User::factory()->create();
+
+        $response = $this->actingAs($customer, 'api')->post('/api/ai-scan', [
+            'pet_type' => 'Kucing',
+            'notes' => 'Bercak kemerahan di leher.',
+            'image' => UploadedFile::fake()->image('leher.jpg'),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertOk()
+            ->assertJsonPath('data.title', 'Indikasi Dermatitis Jamur Ringan')
+            ->assertJsonPath('data.urgencyCode', 'monitor_and_consult')
+            ->assertJsonPath('data.recommendedProductIds.0', $matchedProduct->id);
+
+        Http::assertSent(function ($request): bool {
+            $body = $request->data();
+
+            return $request->hasHeader('x-goog-api-key', 'test-gemini-api-key')
+                && isset($body['contents'][0]['parts'][1]['inlineData']['data']);
+        });
+
+        $this->assertDatabaseHas('ai_diagnoses', [
+            'user_id' => $customer->id,
+            'title' => 'Indikasi Dermatitis Jamur Ringan',
+            'ai_provider' => 'gemini:gemini-3.5-flash-lite',
+        ]);
+    }
+
+    public function test_user_can_delete_own_ai_diagnosis_history_and_cannot_delete_foreign_records(): void
+    {
+        $owner = User::factory()->create();
+        $intruder = User::factory()->create();
+
+        $first = AiDiagnosis::query()->create([
+            'user_id' => $owner->id,
+            'pet_type_label' => 'Kucing',
+            'title' => 'Riwayat Satu',
+            'ai_summary' => 'Ringkasan satu.',
+            'urgency_level' => 'self_care',
+            'recommended_solutions' => ['Bersihkan lembut.'],
+            'disclaimer' => 'Disclaimer',
+            'status' => 'completed',
+        ]);
+
+        $second = AiDiagnosis::query()->create([
+            'user_id' => $owner->id,
+            'pet_type_label' => 'Anjing',
+            'title' => 'Riwayat Dua',
+            'ai_summary' => 'Ringkasan dua.',
+            'urgency_level' => 'monitor_and_consult',
+            'recommended_solutions' => ['Pantau kondisi.'],
+            'disclaimer' => 'Disclaimer',
+            'status' => 'completed',
+        ]);
+
+        $this->actingAs($intruder, 'api')
+            ->deleteJson("/api/ai-diagnoses/{$first->id}")
+            ->assertForbidden();
+
+        $this->actingAs($owner, 'api')
+            ->deleteJson("/api/ai-diagnoses/{$first->id}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('ai_diagnoses', ['id' => $first->id]);
+        $this->assertDatabaseHas('ai_diagnoses', ['id' => $second->id]);
+
+        $this->actingAs($owner, 'api')
+            ->deleteJson('/api/ai-diagnoses')
+            ->assertOk();
+
+        $this->assertDatabaseMissing('ai_diagnoses', ['id' => $second->id]);
     }
 }

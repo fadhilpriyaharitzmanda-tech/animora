@@ -27,4 +27,12 @@ class AiDiagnosisPolicy
 
         return false;
     }
+
+    /**
+     * Determine whether the user can delete this AI diagnosis history entry.
+     */
+    public function delete(User $user, AiDiagnosis $aiDiagnosis): bool
+    {
+        return $user->hasRole(UserRole::Admin) || $aiDiagnosis->user_id === $user->id;
+    }
 }

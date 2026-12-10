@@ -19,7 +19,6 @@ Route::get('/experts', [CatalogController::class, 'experts']);
 Route::get('/experts/{expertProfile}', [CatalogController::class, 'showExpert']);
 Route::get('/articles', [CatalogController::class, 'articles']);
 Route::get('/articles/{slug}', [CatalogController::class, 'showArticle']);
-Route::post('/articles/{slug}/comments', [CatalogController::class, 'storeArticleComment']);
 
 // Mora AI scan (supports guest preview & authenticated persistence)
 Route::post('/ai-scan', [CatalogController::class, 'aiScan'])->middleware('throttle:ai-scan');
@@ -44,8 +43,11 @@ Route::middleware('auth:api')->group(function (): void {
     Route::post('/products/{slug}/reviews', [CatalogController::class, 'storeProductReview']);
     Route::post('/experts/{expertProfile}/reviews', [CatalogController::class, 'storeExpertReview']);
     Route::post('/articles', [CatalogController::class, 'storeArticle']);
+    Route::post('/articles/{slug}/comments', [CatalogController::class, 'storeArticleComment']);
     Route::get('/ai-diagnoses', [CatalogController::class, 'aiDiagnoses']);
+    Route::delete('/ai-diagnoses', [CatalogController::class, 'clearAiDiagnoses']);
     Route::get('/ai-diagnoses/{aiDiagnosis}', [CatalogController::class, 'showAiDiagnosis']);
+    Route::delete('/ai-diagnoses/{aiDiagnosis}', [CatalogController::class, 'destroyAiDiagnosis']);
 
     // Notifications
     Route::get('/notifications', [NotificationController::class, 'index']);
@@ -79,7 +81,7 @@ Route::middleware('auth:api')->group(function (): void {
     Route::post('/consultations/{consultation}/pay', [ConsultationController::class, 'pay']);
 
     // Seller & Medicine Seller Dashboard routes
-    Route::prefix('/seller')->middleware('role:seller,medicine_seller')->group(function (): void {
+    Route::prefix('/seller')->middleware(['role:seller,medicine_seller', 'verified.medicine_seller'])->group(function (): void {
         Route::get('/dashboard', [SellerController::class, 'dashboard']);
         Route::put('/store', [SellerController::class, 'updateStore']);
         Route::get('/products', [SellerController::class, 'products']);
@@ -92,16 +94,13 @@ Route::middleware('auth:api')->group(function (): void {
     });
 
     // Pet Expert Dashboard routes
-    Route::prefix('/expert')->middleware('role:expert')->group(function (): void {
+    Route::prefix('/expert')->middleware(['role:expert', 'verified.expert'])->group(function (): void {
         Route::get('/dashboard', [ExpertController::class, 'dashboard']);
         Route::put('/profile', [ExpertController::class, 'updateProfile']);
-
-        Route::middleware('verified.expert')->group(function (): void {
-            Route::post('/consultations/{consultation}/approve', [ExpertController::class, 'approveConsultation']);
-            Route::post('/consultations/{consultation}/reject', [ExpertController::class, 'rejectConsultation']);
-            Route::post('/consultations/{consultation}/start', [ExpertController::class, 'startConsultation']);
-            Route::post('/consultations/{consultation}/complete', [ExpertController::class, 'completeConsultation']);
-        });
+        Route::post('/consultations/{consultation}/approve', [ExpertController::class, 'approveConsultation']);
+        Route::post('/consultations/{consultation}/reject', [ExpertController::class, 'rejectConsultation']);
+        Route::post('/consultations/{consultation}/start', [ExpertController::class, 'startConsultation']);
+        Route::post('/consultations/{consultation}/complete', [ExpertController::class, 'completeConsultation']);
     });
 
     // Platform Administrator routes

@@ -258,6 +258,18 @@ export function PlusIcon({ className = 'w-4 h-4' }) {
     );
 }
 
+export function TrashIcon({ className = 'w-4 h-4' }) {
+    return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M8 6V4a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 1 16 4v2" />
+            <path d="M18.5 6 17.5 19.5A2 2 0 0 1 15.5 21h-7a2 2 0 0 1-2-1.5L5.5 6" />
+            <line x1="10" y1="10.5" x2="10" y2="16.5" />
+            <line x1="14" y1="10.5" x2="14" y2="16.5" />
+        </svg>
+    );
+}
+
 export function ListChecksIcon({ className = 'w-4 h-4' }) {
     return (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">

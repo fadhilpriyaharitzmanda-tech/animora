@@ -341,6 +341,34 @@ class CatalogController extends Controller
     }
 
     /**
+     * Delete a specific AI diagnosis record owned by the authenticated user.
+     */
+    public function destroyAiDiagnosis(AiDiagnosis $aiDiagnosis): JsonResponse
+    {
+        Gate::authorize('delete', $aiDiagnosis);
+
+        $aiDiagnosis->delete();
+
+        return response()->json([
+            'message' => 'Riwayat analisis Mora AI berhasil dihapus.',
+        ]);
+    }
+
+    /**
+     * Clear all AI diagnosis history belonging to the authenticated user.
+     */
+    public function clearAiDiagnoses(Request $request): JsonResponse
+    {
+        AiDiagnosis::query()
+            ->where('user_id', $request->user()->id)
+            ->delete();
+
+        return response()->json([
+            'message' => 'Seluruh riwayat analisis Mora AI berhasil dihapus.',
+        ]);
+    }
+
+    /**
      * List published education articles and community discussion topics.
      */
     public function articles(Request $request): JsonResponse
@@ -440,8 +468,6 @@ class CatalogController extends Controller
     public function storeArticleComment(Request $request, string $slug): JsonResponse
     {
         $validated = $request->validate([
-            'author' => ['required', 'string', 'max:100'],
-            'role' => ['nullable', 'string', 'max:40'],
             'text' => ['required', 'string', 'max:1000'],
         ]);
 
@@ -451,14 +477,14 @@ class CatalogController extends Controller
             return response()->json(['message' => 'Artikel tidak ditemukan.'], 404);
         }
 
-        $authUser = $request->user('api');
-        $roleLabel = $authUser?->role instanceof UserRole
+        $authUser = $request->user();
+        $roleLabel = $authUser->role instanceof UserRole
             ? $authUser->role->label()
-            : (($validated['role'] ?? null) ?: 'User');
+            : 'User';
 
         $comment = $article->comments()->create([
-            'user_id' => $authUser?->id,
-            'author_name_snapshot' => $authUser?->name ?? $validated['author'],
+            'user_id' => $authUser->id,
+            'author_name_snapshot' => $authUser->name,
             'author_role_snapshot' => $roleLabel,
             'body' => $validated['text'],
         ]);

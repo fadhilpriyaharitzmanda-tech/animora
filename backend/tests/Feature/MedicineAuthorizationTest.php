@@ -53,6 +53,10 @@ class MedicineAuthorizationTest extends TestCase
         $medicineCategory = Category::factory()->medicine()->create();
         $petType = PetType::factory()->create(['name' => 'Kucing', 'slug' => 'kucing']);
 
+        $this->actingAs($pendingOwner, 'api')
+            ->getJson('/api/seller/dashboard')
+            ->assertForbidden();
+
         $response = $this->actingAs($pendingOwner, 'api')->postJson('/api/seller/products', [
             'name' => 'Tetes Telinga Pending',
             'category_id' => $medicineCategory->id,

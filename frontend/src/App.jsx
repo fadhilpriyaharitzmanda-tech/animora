@@ -10,16 +10,20 @@ import {
 } from './data/animoraData';
 import {
     addToCartApi,
+    clearAuthSession,
+    clearAiDiagnosesApi,
     completeStoreOrderApi,
     consumeGoogleOAuthFromUrl,
     createAdminCategoryApi,
     createAdminPetTypeApi,
     createEducationArticleApi,
     decideAdminVerificationApi,
+    deleteAiDiagnosisApi,
     fetchAdminDashboardApi,
     fetchArticles,
     fetchCatalogFilters,
     fetchExperts,
+    fetchMeApi,
     fetchMyAiHistoryApi,
     fetchMyCartApi,
     fetchMyOrdersApi,
@@ -138,6 +142,7 @@ export default function App() {
     const toastTimerRef = useRef(null);
     const [currentUser, setCurrentUser] = useState(() => getStoredAuthSession().user);
     const [loginNotice, setLoginNotice] = useState('');
+    const [authGuardNotice, setAuthGuardNotice] = useState('');
     const [products, setProducts] = useState(PRODUCTS);
     const [experts, setExperts] = useState(EXPERTS);
     const [articles, setArticles] = useState(EDUCATION_ARTICLES);
@@ -398,7 +403,21 @@ export default function App() {
 
         const stored = getStoredAuthSession();
         if (stored.user && stored.token) {
-            hydrateUserWorkspace(stored.user);
+            fetchMeApi().then((meRes) => {
+                if (!active) return;
+                if (!meRes.ok && meRes.status === 401) {
+                    clearAuthSession();
+                    setCurrentUser(null);
+                    setNotifications([]);
+                    setUnreadNotificationsCount(0);
+                    return;
+                }
+                const liveUser = meRes.ok && meRes.data ? meRes.data : stored.user;
+                if (meRes.ok && meRes.data) {
+                    setCurrentUser(meRes.data);
+                }
+                hydrateUserWorkspace(liveUser);
+            });
         }
 
         return () => {
@@ -625,68 +644,43 @@ export default function App() {
     };
 
     const handleLoginSuccess = (user) => {
+        setAuthGuardNotice('');
         setCurrentUser(user);
         setLoginNotice(`Berhasil masuk sebagai ${user.roleLabel} (${user.email}).`);
+        if (!user.id && hasAuthToken()) {
+            fetchMeApi().then((meRes) => {
+                const liveUser = meRes.ok && meRes.data ? meRes.data : user;
+                if (meRes.ok && meRes.data) {
+                    setCurrentUser(meRes.data);
+                }
+                hydrateUserWorkspace(liveUser);
+                redirectByRole(liveUser.role);
+            });
+            return;
+        }
         hydrateUserWorkspace(user);
         redirectByRole(user.role);
     };
 
     const handleRegisterSuccess = (user) => {
+        if (user.verificationStatus === 'pending' || !user.hasToken) {
+            clearAuthSession();
+            setCurrentUser(null);
+            const pendingMsg =
+                user.registrationMessage ||
+                `Pendaftaran ${user.roleLabel} (${user.email}) berhasil dikirim dan berstatus Menunggu Verifikasi Admin. Anda baru dapat masuk setelah disetujui Admin.`;
+            setAuthGuardNotice(pendingMsg);
+            setLoginNotice(pendingMsg);
+            navigateToPath('/login');
+            return;
+        }
+
+        setAuthGuardNotice('');
         setCurrentUser(user);
-        const pendingInfo =
-            user.verificationStatus === 'pending'
-                ? ' Akun berstatus Menunggu Verifikasi Admin.'
-                : '';
-        setLoginNotice(`Pendaftaran ${user.roleLabel} berhasil (${user.email}).${pendingInfo}`);
+        setLoginNotice(`Pendaftaran ${user.roleLabel} berhasil (${user.email}).`);
 
         if (hasAuthToken()) {
             hydrateUserWorkspace(user);
-        } else {
-            if (user.role === 'medicine_seller') {
-                setAdminQueues((prev) => ({
-                    ...prev,
-                    stores: [
-                        {
-                            id: `ver-store-${Date.now()}`,
-                            storeName: user.storeName || user.name,
-                            ownerName: user.name,
-                            email: user.email,
-                            city: 'Indonesia',
-                            licenseNumber: user.licenseNumber || 'SIPA-PENDING',
-                            vetSupervisor: user.vetSupervisor || 'Dokter Penanggung Jawab',
-                            documentName: 'dokumen-registrasi-apotek.pdf',
-                            submittedAt: 'Baru saja',
-                            status: 'pending',
-                            note: '',
-                        },
-                        ...prev.stores,
-                    ],
-                }));
-            }
-
-            if (user.role === 'expert') {
-                setAdminQueues((prev) => ({
-                    ...prev,
-                    experts: [
-                        {
-                            id: `ver-exp-${Date.now()}`,
-                            name: user.name,
-                            email: user.email,
-                            specialty: user.specialty || 'Dokter Hewan Umum',
-                            specialtyCategory: 'Kesehatan Umum & Kulit',
-                            petFocus: 'Kucing & Anjing',
-                            licenseNumber: user.licenseNumber || 'STRV-PENDING',
-                            documentName: 'strv-registrasi-pakar.pdf',
-                            chatRate: 45000,
-                            hireRate: 180000,
-                            submittedAt: 'Baru saja',
-                            status: 'pending',
-                            note: '',
-                        },
-                        ...prev.experts,
-                    ],
-                }));
-            }
         }
 
         redirectByRole(user.role);
@@ -713,14 +707,21 @@ export default function App() {
             setLoginNotice(
                 `Berhasil masuk dengan Google sebagai ${oauthResult.user.roleLabel} (${oauthResult.user.email}).`
             );
-            hydrateUserWorkspace(oauthResult.user);
-            if (!oauthResult.needsOnboarding) {
-                redirectByRole(oauthResult.user.role);
-            }
+            fetchMeApi().then((meRes) => {
+                const liveUser = meRes.ok && meRes.data ? meRes.data : oauthResult.user;
+                if (meRes.ok && meRes.data) {
+                    setCurrentUser(meRes.data);
+                }
+                hydrateUserWorkspace(liveUser);
+                if (!oauthResult.needsOnboarding) {
+                    redirectByRole(liveUser.role);
+                }
+            });
             return;
         }
 
         if (oauthResult.error) {
+            setAuthGuardNotice(oauthResult.error);
             setLoginNotice(`Login Google gagal: ${oauthResult.error}`);
         }
     }, []);
@@ -1069,8 +1070,76 @@ export default function App() {
         );
     };
 
+    const handleDeleteAiHistory = async (diagnosisId) => {
+        setAiHistory((prev) => prev.filter((item) => String(item.id) !== String(diagnosisId)));
+        if (hasAuthToken() && typeof diagnosisId === 'number') {
+            await deleteAiDiagnosisApi(diagnosisId);
+        }
+    };
+
+    const handleClearAiHistory = async () => {
+        setAiHistory([]);
+        if (hasAuthToken()) {
+            await clearAiDiagnosesApi();
+        }
+    };
+
     const cartCount = cartItems.reduce((sum, item) => sum + item.qty, 0);
     const cartIds = cartItems.map((item) => item.product.id);
+
+    const hasValidToken = hasAuthToken();
+    const canAccessSellerDashboard = Boolean(
+        hasValidToken &&
+            currentUser &&
+            (currentUser.role === 'seller' ||
+                (currentUser.role === 'medicine_seller' &&
+                    currentUser.verificationStatus === 'verified'))
+    );
+    const canAccessExpertDashboard = Boolean(
+        hasValidToken &&
+            currentUser &&
+            currentUser.role === 'expert' &&
+            currentUser.verificationStatus === 'verified'
+    );
+    const canAccessAdminDashboard = Boolean(
+        hasValidToken && currentUser && currentUser.role === 'admin'
+    );
+
+    const renderAccessDenied = (requiredLabel) => (
+        <main className="flex min-h-[100dvh] w-full items-center justify-center bg-[#FAFAFA] px-4 py-10">
+            <div className="w-full max-w-md rounded-[24px] border border-[#E5E5E5] bg-white p-7 text-center">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                    Akses Dibatasi (403)
+                </p>
+                <h1 className="mt-2 text-[20px] font-bold text-[#111111]">
+                    Portal Khusus {requiredLabel}
+                </h1>
+                <p className="mt-2 text-[13px] leading-relaxed text-[#595959]">
+                    Anda saat ini masuk sebagai {currentUser?.roleLabel || 'Tamu'}. Halaman ini hanya
+                    dapat dibuka oleh akun {requiredLabel} yang telah terverifikasi.
+                </p>
+                <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+                    <button
+                        type="button"
+                        onClick={() => navigateToPath('/')}
+                        className="min-h-[42px] rounded-full border border-[#E5E5E5] px-5 text-[13px] font-medium text-[#111111] hover:border-[#111111]"
+                    >
+                        Kembali ke Beranda
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            handleLogout();
+                            navigateToPath(requiredLabel === 'Administrator' ? '/admin/login' : '/login');
+                        }}
+                        className="min-h-[42px] rounded-full bg-[#111111] px-5 text-[13px] font-semibold text-white hover:bg-[#2B2B2B]"
+                    >
+                        Ganti Akun
+                    </button>
+                </div>
+            </div>
+        </main>
+    );
 
     const isStandalonePage =
         activePage === 'ai-scan' ||
@@ -1106,46 +1175,89 @@ export default function App() {
             )}
 
             {activePage === 'seller-dashboard' ? (
-                <SellerDashboardPage
-                    allProducts={products}
-                    pendingMedicines={adminQueues.medicines}
-                    catalogFilters={catalogFilters}
-                    currentUser={currentUser}
-                    onAddSellerProduct={handleAddSellerProduct}
-                    onSubmitMedicineForReview={handleSubmitMedicineForReview}
-                    onRefreshCatalog={() => fetchProducts().then((r) => setProducts(r.data))}
-                    onNavigatePath={navigateToPath}
-                    onLogout={handleLogout}
-                />
+                canAccessSellerDashboard ? (
+                    <SellerDashboardPage
+                        allProducts={products}
+                        pendingMedicines={adminQueues.medicines}
+                        catalogFilters={catalogFilters}
+                        currentUser={currentUser}
+                        onAddSellerProduct={handleAddSellerProduct}
+                        onSubmitMedicineForReview={handleSubmitMedicineForReview}
+                        onRefreshCatalog={() => fetchProducts().then((r) => setProducts(r.data))}
+                        onNavigatePath={navigateToPath}
+                        onLogout={handleLogout}
+                    />
+                ) : currentUser && hasValidToken ? (
+                    renderAccessDenied('Penjual / Penjual Obat Terverifikasi')
+                ) : (
+                    <LoginPage
+                        isAdminRoute={false}
+                        routeNotice={
+                            authGuardNotice ||
+                            'Silakan masuk sebagai Penjual atau Penjual Obat Terverifikasi untuk membuka dashboard.'
+                        }
+                        onNavigatePath={navigateToPath}
+                        onLoginSuccess={handleLoginSuccess}
+                    />
+                )
             ) : activePage === 'expert-dashboard' ? (
-                <ExpertDashboardPage
-                    currentUser={currentUser}
-                    allProducts={publicProducts}
-                    onNavigatePath={navigateToPath}
-                    onLogout={handleLogout}
-                />
+                canAccessExpertDashboard ? (
+                    <ExpertDashboardPage
+                        currentUser={currentUser}
+                        allProducts={publicProducts}
+                        onNavigatePath={navigateToPath}
+                        onLogout={handleLogout}
+                    />
+                ) : currentUser && hasValidToken ? (
+                    renderAccessDenied('Ahli Pakar Terverifikasi')
+                ) : (
+                    <LoginPage
+                        isAdminRoute={false}
+                        routeNotice={
+                            authGuardNotice ||
+                            'Silakan masuk sebagai Ahli Pakar Terverifikasi untuk membuka dashboard pakar.'
+                        }
+                        onNavigatePath={navigateToPath}
+                        onLoginSuccess={handleLoginSuccess}
+                    />
+                )
             ) : activePage === 'admin-dashboard' ? (
-                <AdminDashboardPage
-                    currentUser={currentUser}
-                    allProducts={products}
-                    adminQueues={adminQueues}
-                    adminMasters={adminMasters}
-                    onDecideStore={handleDecideStore}
-                    onDecideMedicine={handleDecideMedicine}
-                    onDecideExpert={handleDecideExpert}
-                    onToggleProductActive={handleToggleProductActive}
-                    onResolveDispute={handleResolveDispute}
-                    onProcessPayout={handleProcessPayout}
-                    onCreateCategory={handleCreateCategory}
-                    onCreatePetType={handleCreatePetType}
-                    onNavigatePath={navigateToPath}
-                    onLogout={handleLogout}
-                />
+                canAccessAdminDashboard ? (
+                    <AdminDashboardPage
+                        currentUser={currentUser}
+                        allProducts={products}
+                        adminQueues={adminQueues}
+                        adminMasters={adminMasters}
+                        onDecideStore={handleDecideStore}
+                        onDecideMedicine={handleDecideMedicine}
+                        onDecideExpert={handleDecideExpert}
+                        onToggleProductActive={handleToggleProductActive}
+                        onResolveDispute={handleResolveDispute}
+                        onProcessPayout={handleProcessPayout}
+                        onCreateCategory={handleCreateCategory}
+                        onCreatePetType={handleCreatePetType}
+                        onNavigatePath={navigateToPath}
+                        onLogout={handleLogout}
+                    />
+                ) : currentUser && hasValidToken ? (
+                    renderAccessDenied('Administrator')
+                ) : (
+                    <LoginPage
+                        isAdminRoute
+                        routeNotice={
+                            authGuardNotice ||
+                            'Portal ini khusus Administrator Animora. Silakan login terlebih dahulu.'
+                        }
+                        onNavigatePath={navigateToPath}
+                        onLoginSuccess={handleLoginSuccess}
+                    />
+                )
             ) : activePage === 'ai-scan' ? (
                 <MoraAiPage
                     products={publicProducts}
                     experts={experts}
                     currentUser={currentUser}
+                    aiHistory={aiHistory}
                     initialPreset={aiInitialPreset}
                     onBackHome={() => navigateToPath('/')}
                     onNavigatePath={navigateToPath}
@@ -1156,6 +1268,8 @@ export default function App() {
                         handleExpertAction(expert, mode, attachedScanLabel)
                     }
                     onScanRecorded={(entry) => setAiHistory((prev) => [entry, ...prev])}
+                    onDeleteHistory={handleDeleteAiHistory}
+                    onClearHistory={handleClearAiHistory}
                 />
             ) : activePage === 'expert-chat' ? (
                 <ExpertChatPage
@@ -1193,6 +1307,7 @@ export default function App() {
             ) : activePage === 'login' || activePage === 'admin-login' ? (
                 <LoginPage
                     isAdminRoute={activePage === 'admin-login'}
+                    routeNotice={authGuardNotice}
                     onNavigatePath={navigateToPath}
                     onLoginSuccess={handleLoginSuccess}
                 />
@@ -1309,6 +1424,7 @@ export default function App() {
                                 onAddToCart={handleAddToCart}
                                 onOpenMoraAi={() => openMoraAiPage(null)}
                                 onBackToEducation={() => navigateToPath('/edukasi')}
+                                onGoToLogin={() => navigateToPath('/login')}
                             />
                         ) : activePage === 'education' ? (
                             <EducationPage

@@ -52,7 +52,7 @@ const ADMIN_ROLE = {
     placeholderEmail: 'admin@animora.id',
 };
 
-export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLoginSuccess }) {
+export default function LoginPage({ isAdminRoute = false, routeNotice = '', onNavigatePath, onLoginSuccess }) {
     const [selectedRole, setSelectedRole] = useState('user');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -60,7 +60,15 @@ export default function LoginPage({ isAdminRoute = false, onNavigatePath, onLogi
     const [showPassword, setShowPassword] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-    const [feedback, setFeedback] = useState({ type: '', message: '' });
+    const [feedback, setFeedback] = useState(() =>
+        routeNotice ? { type: 'info', message: routeNotice } : { type: '', message: '' }
+    );
+
+    useEffect(() => {
+        if (routeNotice) {
+            setFeedback({ type: 'info', message: routeNotice });
+        }
+    }, [routeNotice]);
 
     useEffect(() => {
         if (isAdminRoute) return;

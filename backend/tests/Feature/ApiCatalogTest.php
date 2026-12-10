@@ -166,7 +166,11 @@ class ApiCatalogTest extends TestCase
         $okResponse->assertCreated()
             ->assertJsonPath('data.role', 'expert')
             ->assertJsonPath('data.verificationStatus', 'pending')
-            ->assertJsonStructure(['token']);
+            ->assertJsonPath('token', null);
+
+        $this->assertDatabaseMissing('api_tokens', [
+            'name' => 'portal-register',
+        ]);
 
         $this->assertDatabaseHas('users', [
             'email' => 'nadia.register@animora.id',
@@ -187,24 +191,63 @@ class ApiCatalogTest extends TestCase
         $blockedAdmin->assertUnprocessable();
     }
 
-    public function test_article_comment_endpoint_persists_comment_to_database(): void
+    public function test_portal_login_forbids_pending_or_rejected_expert_and_medicine_seller(): void
+    {
+        $pendingMedicineUser = User::factory()->medicineSeller()->create([
+            'email' => 'pending.apotek@animora.id',
+            'password' => 'secret123',
+        ]);
+        Store::factory()->pendingMedicine()->create(['user_id' => $pendingMedicineUser->id]);
+
+        $pendingExpertUser = User::factory()->expert()->create([
+            'email' => 'pending.pakar@animora.id',
+            'password' => 'secret123',
+        ]);
+        ExpertProfile::factory()->pending()->create(['user_id' => $pendingExpertUser->id]);
+
+        $this->postJson('/api/login', [
+            'role' => 'medicine_seller',
+            'email' => 'pending.apotek@animora.id',
+            'password' => 'secret123',
+        ])->assertForbidden();
+
+        $this->postJson('/api/login', [
+            'role' => 'expert',
+            'email' => 'pending.pakar@animora.id',
+            'password' => 'secret123',
+        ])->assertForbidden();
+    }
+
+    public function test_article_comment_endpoint_requires_authentication_and_uses_authenticated_author(): void
     {
         $article = EducationArticle::factory()->create([
             'slug' => 'mengenali-jamur-kulit-kucing-sejak-dini',
         ]);
 
-        $response = $this->postJson("/api/articles/{$article->slug}/comments", [
-            'author' => 'Rina Kusuma',
-            'role' => 'User',
+        $this->postJson("/api/articles/{$article->slug}/comments", [
+            'text' => 'Percobaan komentar tanpa login.',
+        ])->assertUnauthorized();
+
+        $user = User::factory()->create([
+            'name' => 'Rina Kusuma',
+            'role' => UserRole::User,
+        ]);
+
+        $response = $this->actingAs($user, 'api')->postJson("/api/articles/{$article->slug}/comments", [
+            'author' => 'Admin Palsu',
+            'role' => 'Admin',
             'text' => 'Tips yang sangat membantu untuk perawatan kucing rumahan.',
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('data.author', 'Rina Kusuma');
+            ->assertJsonPath('data.author', 'Rina Kusuma')
+            ->assertJsonPath('data.role', 'User');
 
         $this->assertDatabaseHas('article_comments', [
             'education_article_id' => $article->id,
+            'user_id' => $user->id,
             'author_name_snapshot' => 'Rina Kusuma',
+            'author_role_snapshot' => 'User',
             'body' => 'Tips yang sangat membantu untuk perawatan kucing rumahan.',
         ]);
     }

@@ -168,20 +168,16 @@ export async function loginAccount({ role, email, password, isAdmin, adminPin, n
         if (err?.status && err.status >= 400 && err.status < 500) {
             return { ok: false, message: err.message };
         }
-        // Fallback for standalone frontend preview when Laravel backend is offline
+        return {
+            ok: false,
+            message:
+                'Server backend Laravel tidak terjangkau. Pastikan php artisan serve aktif sebelum login.',
+        };
     }
 
-    const fallbackUser = {
-        name: name || email.split('@')[0],
-        email,
-        role,
-        verificationStatus: role === 'medicine_seller' || role === 'expert' ? 'verified' : 'active',
-    };
-    saveAuthSession(fallbackUser, '');
     return {
-        ok: true,
-        data: fallbackUser,
-        source: 'local',
+        ok: false,
+        message: 'Respons autentikasi dari server tidak valid.',
     };
 }
 
@@ -211,32 +207,48 @@ export async function registerAccount(payload) {
         });
 
         if (res?.data) {
-            saveAuthSession(res.data, res.token || '');
-            return { ok: true, data: res.data, token: res.token || '', source: 'api' };
+            if (res.token) {
+                saveAuthSession(res.data, res.token);
+            }
+            return {
+                ok: true,
+                data: res.data,
+                token: res.token || '',
+                message: res.message || '',
+                source: 'api',
+            };
         }
     } catch (err) {
         if (err?.status && err.status >= 400 && err.status < 500) {
             return { ok: false, message: err.message };
         }
+        return {
+            ok: false,
+            message:
+                'Server backend Laravel tidak terjangkau. Pastikan php artisan serve aktif sebelum mendaftar.',
+        };
     }
 
-    const needsVerification = payload.role === 'medicine_seller' || payload.role === 'expert';
-    const fallbackUser = {
-        name: payload.name,
-        email: payload.email,
-        role: payload.role,
-        storeName: payload.storeName || undefined,
-        licenseNumber: payload.licenseNumber || undefined,
-        vetSupervisor: payload.vetSupervisor || undefined,
-        specialty: payload.specialty || undefined,
-        verificationStatus: needsVerification ? 'pending' : 'active',
-    };
-    saveAuthSession(fallbackUser, '');
     return {
-        ok: true,
-        data: fallbackUser,
-        source: 'local',
+        ok: false,
+        message: 'Respons pendaftaran dari server tidak valid.',
     };
+}
+
+export async function fetchMeApi() {
+    if (!hasAuthToken()) {
+        return { ok: false, status: 401, data: null };
+    }
+    try {
+        const res = await requestJson('/me');
+        if (res?.data) {
+            saveAuthSession(res.data);
+            return { ok: true, status: 200, data: res.data };
+        }
+    } catch (err) {
+        return { ok: false, status: err?.status || 0, message: err?.message || '' };
+    }
+    return { ok: false, status: 0, data: null };
 }
 
 export function hasAuthToken() {
@@ -469,6 +481,34 @@ export async function fetchMyAiHistoryApi() {
         // Fallback when offline
     }
     return { data: INITIAL_AI_HISTORY, source: 'local' };
+}
+
+export async function deleteAiDiagnosisApi(diagnosisId) {
+    if (!hasAuthToken() || typeof diagnosisId !== 'number') {
+        return { ok: false, source: 'local' };
+    }
+    try {
+        const res = await requestJson(`/ai-diagnoses/${diagnosisId}`, {
+            method: 'DELETE',
+        });
+        return { ok: true, message: res?.message, source: 'api' };
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
+}
+
+export async function clearAiDiagnosesApi() {
+    if (!hasAuthToken()) {
+        return { ok: false, source: 'local' };
+    }
+    try {
+        const res = await requestJson('/ai-diagnoses', {
+            method: 'DELETE',
+        });
+        return { ok: true, message: res?.message, source: 'api' };
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
 }
 
 export async function validatePromoCodeApi(code, subtotal) {
@@ -910,22 +950,33 @@ export async function markNotificationReadApi(id = 'all') {
     }
 }
 
-export async function submitArticleComment({ slug, author, role, text }) {
+export async function submitArticleComment({ slug, text }) {
+    if (!hasAuthToken()) {
+        return {
+            ok: false,
+            status: 401,
+            message: 'Silakan masuk ke akun Animora terlebih dahulu untuk mengirim komentar.',
+        };
+    }
     try {
         const res = await requestJson(`/articles/${slug}/comments`, {
             method: 'POST',
-            body: JSON.stringify({ author, role, text }),
+            body: JSON.stringify({ text }),
         });
         if (res?.data) {
             return { ok: true, data: res.data, source: 'api' };
         }
-    } catch {
-        // Fallback to local state update when backend server is offline
+    } catch (err) {
+        return {
+            ok: false,
+            status: err?.status || 0,
+            message: err?.message || 'Gagal mengirim komentar diskusi.',
+        };
     }
     return {
-        ok: true,
-        data: { author, role, text },
-        source: 'local',
+        ok: false,
+        status: 0,
+        message: 'Server backend tidak mengembalikan data komentar.',
     };
 }
 
@@ -1038,6 +1089,7 @@ const GOOGLE_QUERY_KEYS = [
     'google_role',
     'google_verification_status',
     'google_onboarding',
+    'google_proof',
     'oauth_error',
 ];
 
@@ -1113,6 +1165,7 @@ export function consumeGoogleRegisterPrefill() {
     const email = params.get('google_email') || '';
     const name = params.get('google_name') || '';
     const role = params.get('google_role') || 'user';
+    const googleProof = params.get('google_proof') || '';
 
     if (!isOnboarding && !email) {
         return null;
@@ -1123,10 +1176,12 @@ export function consumeGoogleRegisterPrefill() {
         'google_email',
         'google_name',
         'google_role',
+        'google_proof',
     ]);
     return {
         email,
         name,
         role: role === 'admin' ? 'user' : role,
+        googleProof,
     };
 }

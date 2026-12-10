@@ -16,6 +16,7 @@ export default function ArticleDetailPage({
     onAddToCart,
     onOpenMoraAi,
     onBackToEducation,
+    onGoToLogin,
 }) {
     const [newCommentText, setNewCommentText] = useState('');
     const [commentFeedback, setCommentFeedback] = useState('');
@@ -59,28 +60,32 @@ export default function ArticleDetailPage({
 
     const handlePostComment = async (e) => {
         e.preventDefault();
+        if (!currentUser) {
+            setCommentFeedback('Silakan masuk ke akun Animora terlebih dahulu untuk mengirim komentar.');
+            return;
+        }
         const text = newCommentText.trim();
         if (!text) {
             setCommentFeedback('Tulis komentar atau pertanyaan terlebih dahulu.');
             return;
         }
 
-        const authorName = currentUser?.name || 'Pengguna Animora';
-        const authorRole = currentUser?.roleLabel || 'User';
-
-        await submitArticleComment({
+        const res = await submitArticleComment({
             slug: article.slug,
-            author: authorName,
-            role: authorRole,
             text,
         });
 
+        if (!res.ok) {
+            setCommentFeedback(res.message || 'Gagal mengirim komentar. Pastikan Anda sudah login.');
+            return;
+        }
+
         onAddComment(article.id, {
-            id: `c-${Date.now()}`,
-            author: authorName,
-            role: authorRole,
-            time: 'Baru saja',
-            text,
+            id: res.data?.id || `c-${Date.now()}`,
+            author: res.data?.author || currentUser.name,
+            role: res.data?.role || currentUser.roleLabel || 'User',
+            time: res.data?.time || 'Baru saja',
+            text: res.data?.text || text,
         });
 
         setNewCommentText('');
@@ -215,28 +220,48 @@ export default function ArticleDetailPage({
                         )}
                     </div>
 
-                    <form onSubmit={handlePostComment} className="mt-5 space-y-3 rounded-2xl bg-[#F5F5F5] p-4 sm:p-5">
-                        <label htmlFor="article-comment-input" className="block text-[13px] font-semibold text-[#111111]">
-                            Tulis Pertanyaan atau Komentar
-                        </label>
-                        <textarea
-                            id="article-comment-input"
-                            rows={3}
-                            value={newCommentText}
-                            onChange={(e) => setNewCommentText(e.target.value)}
-                            placeholder="Bagikan pengalaman perawatan hewan atau ajukan pertanyaan..."
-                            className="w-full rounded-xl bg-white p-3.5 text-[13.5px] text-[#111111] placeholder:text-[#737373]"
-                        />
-                        {commentFeedback && <p className="text-[12px] text-[#991B1B]">{commentFeedback}</p>}
-                        <div className="flex justify-end">
+                    {currentUser ? (
+                        <form onSubmit={handlePostComment} className="mt-5 space-y-3 rounded-2xl bg-[#F5F5F5] p-4 sm:p-5">
+                            <label htmlFor="article-comment-input" className="block text-[13px] font-semibold text-[#111111]">
+                                Tulis Pertanyaan atau Komentar ({currentUser.name})
+                            </label>
+                            <textarea
+                                id="article-comment-input"
+                                rows={3}
+                                value={newCommentText}
+                                onChange={(e) => setNewCommentText(e.target.value)}
+                                placeholder="Bagikan pengalaman perawatan hewan atau ajukan pertanyaan..."
+                                className="w-full rounded-xl bg-white p-3.5 text-[13.5px] text-[#111111] placeholder:text-[#737373]"
+                            />
+                            {commentFeedback && <p className="text-[12px] text-[#991B1B]">{commentFeedback}</p>}
+                            <div className="flex justify-end">
+                                <button
+                                    type="submit"
+                                    className="min-h-[42px] rounded-full bg-[#111111] px-6 text-[13px] font-medium text-white hover:bg-[#2B2B2B]"
+                                >
+                                    Kirim Komentar
+                                </button>
+                            </div>
+                        </form>
+                    ) : (
+                        <div className="mt-5 flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#E5E5E5] bg-[#F5F5F5] p-4 sm:flex-row sm:items-center sm:p-5">
+                            <div>
+                                <p className="text-[13px] font-semibold text-[#111111]">
+                                    Masuk untuk Berkomentar
+                                </p>
+                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                    Komentar diskusi hanya dapat dikirim oleh pengguna yang telah login.
+                                </p>
+                            </div>
                             <button
-                                type="submit"
-                                className="min-h-[42px] rounded-full bg-[#111111] px-6 text-[13px] font-medium text-white hover:bg-[#2B2B2B]"
+                                type="button"
+                                onClick={onGoToLogin}
+                                className="min-h-[40px] shrink-0 rounded-full bg-[#111111] px-5 text-[12.5px] font-medium text-white hover:bg-[#2B2B2B]"
                             >
-                                Kirim Komentar
+                                Masuk Akun
                             </button>
                         </div>
-                    </form>
+                    )}
                 </section>
             </article>
 

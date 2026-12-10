@@ -601,7 +601,11 @@ export function AiScanDialog({
 
                     {scanState === 'loading' && (
                         <div className="flex h-full flex-col items-center justify-center py-8 text-center">
-                            <p className="text-[14px] font-semibold text-[#111111]">Menganalisis foto kondisi hewan...</p>
+                            <p className="text-[14px] font-semibold text-[#111111]">
+                                {uploadedPreviewUrl
+                                    ? 'Menganalisis gambar dan masalah hewan...'
+                                    : 'Menganalisis pertanyaan Anda...'}
+                            </p>
                             <p className="mt-1 text-[12px] text-[#595959]">
                                 Mengirim data skrining ke REST API / AI Agent Animora.
                             </p>
