@@ -287,6 +287,9 @@ class CatalogController extends Controller
     /**
      * Process an animal health photo scan via Mora AI and match published catalog products.
      */
+    /**
+     * Analyze pet health symptoms/photo with Mora AI for authenticated users within daily token quota.
+     */
     public function aiScan(Request $request, AiVisionService $aiVisionService): JsonResponse
     {
         $validated = $request->validate([
@@ -294,18 +297,50 @@ class CatalogController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
             'preset_id' => ['nullable', 'string', 'max:60'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'history' => ['nullable', 'array', 'max:4'],
+            'history.*.role' => ['nullable', 'string', 'max:20'],
+            'history.*.text' => ['nullable', 'string', 'max:250'],
         ]);
+
+        $user = $request->user();
+        $image = $request->file('image');
+        $quota = $aiVisionService->getUserQuota($user);
+
+        $isGreeting = $aiVisionService->isPureGreeting(
+            $validated['notes'] ?? null,
+            $validated['preset_id'] ?? null,
+            $image,
+        );
+
+        if (! $isGreeting && $quota['remainingToday'] <= 0) {
+            return response()->json([
+                'message' => "Batas konsultasi harian Mora AI ({$quota['dailyLimit']} kali/hari) untuk akun Anda telah tercapai. Silakan lanjutkan besok atau langsung konsultasi dengan Ahli Pakar Animora.",
+                'quota' => $quota,
+            ], 429);
+        }
 
         $diagnosis = $aiVisionService->analyzeAndRecord(
             petTypeLabel: $validated['pet_type'],
             notes: $validated['notes'] ?? null,
             presetKey: $validated['preset_id'] ?? null,
-            image: $request->file('image'),
-            user: $request->user('api'),
+            image: $image,
+            user: $user,
+            history: $validated['history'] ?? [],
         );
 
         return response()->json([
             'data' => new AiDiagnosisResource($diagnosis),
+            'quota' => $aiVisionService->getUserQuota($user),
+        ]);
+    }
+
+    /**
+     * Return remaining daily Mora AI consultation quota for the authenticated account.
+     */
+    public function aiQuota(Request $request, AiVisionService $aiVisionService): JsonResponse
+    {
+        return response()->json([
+            'data' => $aiVisionService->getUserQuota($request->user()),
         ]);
     }
 

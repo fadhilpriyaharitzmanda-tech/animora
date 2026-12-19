@@ -19,9 +19,8 @@ Route::get('/experts', [CatalogController::class, 'experts']);
 Route::get('/experts/{expertProfile}', [CatalogController::class, 'showExpert']);
 Route::get('/articles', [CatalogController::class, 'articles']);
 Route::get('/articles/{slug}', [CatalogController::class, 'showArticle']);
-
-// Mora AI scan (supports guest preview & authenticated persistence)
-Route::post('/ai-scan', [CatalogController::class, 'aiScan'])->middleware('throttle:ai-scan');
+Route::get('/payments/midtrans/config', [ShoppingController::class, 'midtransConfig']);
+Route::post('/payments/midtrans/notification', [ShoppingController::class, 'midtransNotification']);
 
 // Portal Authentication & Future Google OAuth endpoints
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -44,6 +43,8 @@ Route::middleware('auth:api')->group(function (): void {
     Route::post('/experts/{expertProfile}/reviews', [CatalogController::class, 'storeExpertReview']);
     Route::post('/articles', [CatalogController::class, 'storeArticle']);
     Route::post('/articles/{slug}/comments', [CatalogController::class, 'storeArticleComment']);
+    Route::post('/ai-scan', [CatalogController::class, 'aiScan'])->middleware('throttle:ai-scan');
+    Route::get('/ai-quota', [CatalogController::class, 'aiQuota']);
     Route::get('/ai-diagnoses', [CatalogController::class, 'aiDiagnoses']);
     Route::delete('/ai-diagnoses', [CatalogController::class, 'clearAiDiagnoses']);
     Route::get('/ai-diagnoses/{aiDiagnosis}', [CatalogController::class, 'showAiDiagnosis']);
@@ -64,12 +65,16 @@ Route::middleware('auth:api')->group(function (): void {
 
     Route::get('/addresses', [ShoppingController::class, 'addresses']);
     Route::post('/addresses', [ShoppingController::class, 'storeAddress']);
+    Route::put('/addresses/{userAddress}', [ShoppingController::class, 'updateAddress']);
+    Route::delete('/addresses/{userAddress}', [ShoppingController::class, 'destroyAddress']);
     Route::post('/promo-codes/validate', [ShoppingController::class, 'validatePromo']);
     Route::post('/checkout', [ShoppingController::class, 'checkout']);
 
     Route::get('/orders', [ShoppingController::class, 'orders']);
     Route::get('/orders/{orderNumber}', [ShoppingController::class, 'showOrder']);
     Route::post('/orders/{orderNumber}/pay', [ShoppingController::class, 'payOrder']);
+    Route::post('/orders/{orderNumber}/midtrans-token', [ShoppingController::class, 'createMidtransToken']);
+    Route::post('/orders/{orderNumber}/midtrans-status', [ShoppingController::class, 'checkMidtransStatus']);
     Route::post('/store-orders/{storeOrder}/complete', [ShoppingController::class, 'completeStoreOrder']);
     Route::post('/store-orders/{storeOrder}/disputes', [ShoppingController::class, 'storeDispute']);
 

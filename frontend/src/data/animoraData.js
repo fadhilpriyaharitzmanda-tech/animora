@@ -769,113 +769,7 @@ export function formatRupiah(amount) {
     return 'Rp ' + Number(amount).toLocaleString('id-ID');
 }
 
-export const INITIAL_USER_ORDERS = [
-    {
-        orderNumber: 'ORD-ANM-10421',
-        createdAt: '8 Desember 2026, 14:15 WIB',
-        paymentMethod: 'Transfer Bank Virtual Account',
-        paymentStatus: 'paid',
-        discountTotal: 0,
-        grandTotal: 381000,
-        shippingAddress: {
-            fullName: 'Rina Kusuma',
-            addressLine1: 'Jl. Diponegoro No. 48, Citarum',
-            city: 'Bandung',
-            province: 'Jawa Barat',
-            postalCode: '40115',
-        },
-        storeOrders: [
-            {
-                id: 'so-101',
-                invoiceCode: 'ORD-2408',
-                storeName: 'PawPantry Official',
-                isMedicineStore: false,
-                shippingLabel: 'Reguler (Gratis)',
-                shippingCost: 0,
-                courierName: 'JNE Reguler',
-                trackingNumber: 'JNE-99104281',
-                status: 'dikirim',
-                items: [
-                    {
-                        productId: 'prod-1',
-                        name: 'NutriCare Indoor Kucing 2kg',
-                        visual: 'food-cat',
-                        category: 'Makanan',
-                        petType: 'Kucing',
-                        price: 245000,
-                        qty: 1,
-                        isMedicine: false,
-                    },
-                ],
-            },
-            {
-                id: 'so-102',
-                invoiceCode: 'ORD-2409',
-                storeName: 'Apotek Satwa Sehat',
-                isMedicineStore: true,
-                shippingLabel: 'Ekspres Besok Sampai',
-                shippingCost: 18000,
-                courierName: 'SiCepat Best',
-                trackingNumber: '',
-                status: 'diproses',
-                items: [
-                    {
-                        productId: 'prod-2',
-                        name: 'OptiVet Tetes Mata Steril 10ml',
-                        visual: 'medicine-dropper',
-                        category: 'Obat Dokter',
-                        petType: 'Kucing',
-                        price: 118000,
-                        qty: 1,
-                        isMedicine: true,
-                        labelNumber: 'VET-RX-2026-0418',
-                    },
-                ],
-            },
-        ],
-    },
-    {
-        orderNumber: 'ORD-ANM-10388',
-        createdAt: '3 Desember 2026, 10:05 WIB',
-        paymentMethod: 'QRIS Animora',
-        paymentStatus: 'paid',
-        discountTotal: 0,
-        grandTotal: 135000,
-        shippingAddress: {
-            fullName: 'Rina Kusuma',
-            addressLine1: 'Jl. Diponegoro No. 48, Citarum',
-            city: 'Bandung',
-            province: 'Jawa Barat',
-            postalCode: '40115',
-        },
-        storeOrders: [
-            {
-                id: 'so-099',
-                invoiceCode: 'ORD-2381',
-                storeName: 'Klinik & Apotek VetCare',
-                isMedicineStore: true,
-                shippingLabel: 'Reguler (Gratis)',
-                shippingCost: 0,
-                courierName: 'AnterAja Reguler',
-                trackingNumber: 'ANT-77412901',
-                status: 'selesai',
-                items: [
-                    {
-                        productId: 'prod-4',
-                        name: 'DermCare Salep Kulit & Jamur 15g',
-                        visual: 'medicine-tube',
-                        category: 'Obat Dokter',
-                        petType: 'Kucing',
-                        price: 135000,
-                        qty: 1,
-                        isMedicine: true,
-                        labelNumber: 'VET-RX-2026-0792',
-                    },
-                ],
-            },
-        ],
-    },
-];
+export const INITIAL_USER_ORDERS = [];
 
 export const INITIAL_AI_HISTORY = [
     {
@@ -1022,37 +916,8 @@ export const INITIAL_ADMIN_QUEUES = {
             note: '',
         },
     ],
-    disputes: [
-        {
-            id: 'disp-1',
-            orderNumber: 'ORD-ANM-10410',
-            invoiceCode: 'ORD-2405',
-            buyerName: 'Taufik Hidayat',
-            storeName: 'LoomPet Studio',
-            reason: 'Ukuran kasur tidak sesuai spesifikasi',
-            amount: 399000,
-            status: 'open',
-            submittedAt: '8 Des 2026',
-        },
-    ],
-    payouts: [
-        {
-            id: 'pay-1',
-            recipientName: 'Apotek Satwa Sehat',
-            roleLabel: 'Penjual Obat',
-            bankInfo: 'BCA ··· 8821',
-            amount: 1450000,
-            status: 'pending',
-        },
-        {
-            id: 'pay-2',
-            recipientName: 'drh. Nadia Larasati',
-            roleLabel: 'Ahli Pakar',
-            bankInfo: 'Mandiri ··· 4410',
-            amount: 860000,
-            status: 'pending',
-        },
-    ],
+    disputes: [],
+    payouts: [],
 };
 
 export const INITIAL_EXPERT_BOOKINGS = {

@@ -75,7 +75,7 @@ export default function Header({
         >
             <div className="mx-auto w-full max-w-[1280px] px-4 sm:px-8 lg:px-12">
                 {/* Row 1: Fixed utility & main navigation bar (clean 64px single row) */}
-                <div className="flex h-16 items-center justify-between gap-3">
+                <div className="relative z-30 flex h-16 items-center justify-between gap-3">
                     <div className="hidden items-center gap-3 md:flex">
                         <button
                             type="button"
@@ -220,7 +220,7 @@ export default function Header({
                                 {accountMenuOpen && (
                                     <div
                                         role="menu"
-                                        className="absolute right-0 mt-2 w-60 rounded-2xl border border-[#E5E5E5] bg-white p-2 shadow-[0_12px_32px_rgba(17,17,17,0.10)]"
+                                        className="absolute right-0 z-50 mt-2 w-60 rounded-2xl border border-[#E5E5E5] bg-white p-2 shadow-[0_12px_32px_rgba(17,17,17,0.10)]"
                                     >
                                         <div className="border-b border-[#F0F0F0] px-3 py-2.5">
                                             <p className="truncate text-[13px] font-semibold text-[#111111]">
@@ -246,6 +246,18 @@ export default function Header({
                                                     <span className="text-[11px] text-[#595959]">Panel</span>
                                                 </button>
                                             )}
+
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                    setAccountMenuOpen(false);
+                                                    onNavigate('profile');
+                                                }}
+                                                className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[12.5px] font-medium text-[#111111] hover:bg-[#F5F5F5]"
+                                            >
+                                                <span>Profil &amp; Alamat</span>
+                                            </button>
 
                                             <button
                                                 type="button"
@@ -291,7 +303,7 @@ export default function Header({
 
                 {/* Row 2: Clean Search bar exclusively on Catalog page so Home hero fills 1 clean viewport */}
                 {activePage === 'catalog' && (
-                    <div className="pb-3 pt-0.5 md:pb-3.5">
+                    <div className="relative z-10 pb-3 pt-0.5 md:pb-3.5">
                         <div className="relative w-full">
                             <label htmlFor="catalog-search" className="sr-only">
                                 Cari produk hewan

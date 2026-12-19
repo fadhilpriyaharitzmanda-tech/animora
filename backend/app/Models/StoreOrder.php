@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'order_id',
@@ -78,5 +79,15 @@ class StoreOrder extends Model
     public function disputes(): HasMany
     {
         return $this->hasMany(OrderDispute::class);
+    }
+
+    /**
+     * Get the escrow payout record associated with this store sub-order.
+     *
+     * @return HasOne<StorePayout, $this>
+     */
+    public function payout(): HasOne
+    {
+        return $this->hasOne(StorePayout::class);
     }
 }

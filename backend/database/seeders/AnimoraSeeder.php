@@ -6,8 +6,6 @@ use App\Enums\AiUrgencyLevel;
 use App\Enums\ApprovalStatus;
 use App\Enums\ConsultationStatus;
 use App\Enums\ConsultationType;
-use App\Enums\OrderStatus;
-use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\StoreType;
 use App\Enums\UserRole;
@@ -21,12 +19,9 @@ use App\Models\ExpertProfile;
 use App\Models\ExpertReview;
 use App\Models\MedicineDetail;
 use App\Models\Order;
-use App\Models\OrderDispute;
-use App\Models\OrderItem;
 use App\Models\PetType;
 use App\Models\Product;
 use App\Models\Store;
-use App\Models\StoreOrder;
 use App\Models\StorePayout;
 use App\Models\User;
 use App\Models\UserAddress;
@@ -574,117 +569,7 @@ class AnimoraSeeder extends Seeder
             );
         }
 
-        // 7. Sample Multi-Store Orders, Dispute, & Payouts
-        if (! Order::query()->where('order_number', 'ORD-ANM-10421')->exists()) {
-            $order = Order::query()->create([
-                'order_number' => 'ORD-ANM-10421',
-                'user_id' => $rina->id,
-                'subtotal' => 363000,
-                'shipping_total' => 18000,
-                'discount_total' => 0,
-                'grand_total' => 381000,
-                'payment_method' => PaymentMethod::VirtualAccount,
-                'payment_status' => PaymentStatus::Paid,
-                'payment_reference' => 'CONF-10421',
-                'paid_at' => now()->subDay(),
-                'shipping_recipient_name' => 'Rina Kusuma',
-                'shipping_phone' => '081234567890',
-                'shipping_address_line_1' => 'Jl. Diponegoro No. 48, Citarum',
-                'shipping_city' => 'Bandung',
-                'shipping_province' => 'Jawa Barat',
-                'shipping_postal_code' => '40115',
-            ]);
-
-            $so1 = StoreOrder::query()->create([
-                'order_id' => $order->id,
-                'store_id' => $stores['PawPantry Official']->id,
-                'invoice_code' => 'ORD-2408',
-                'shipping_method' => 'reguler',
-                'shipping_cost' => 0,
-                'subtotal' => 245000,
-                'status' => OrderStatus::Shipped,
-                'courier_name' => 'JNE Reguler',
-                'tracking_number' => 'JNE-99104281',
-                'shipped_at' => now()->subHours(6),
-            ]);
-            OrderItem::query()->create([
-                'store_order_id' => $so1->id,
-                'product_id' => $seededProducts['nutri-indoor-kucing-2kg']->id,
-                'product_name_snapshot' => 'NutriCare Indoor Kucing 2kg',
-                'unit_price_snapshot' => 245000,
-                'is_medicine_snapshot' => false,
-                'qty' => 1,
-                'line_total' => 245000,
-            ]);
-
-            $so2 = StoreOrder::query()->create([
-                'order_id' => $order->id,
-                'store_id' => $stores['Apotek Satwa Sehat']->id,
-                'invoice_code' => 'ORD-2409',
-                'shipping_method' => 'ekspres',
-                'shipping_cost' => 18000,
-                'subtotal' => 118000,
-                'status' => OrderStatus::Processing,
-                'courier_name' => 'SiCepat Best',
-            ]);
-            OrderItem::query()->create([
-                'store_order_id' => $so2->id,
-                'product_id' => $seededProducts['optivet-tetes-mata-hewan']->id,
-                'product_name_snapshot' => 'OptiVet Tetes Mata Steril 10ml',
-                'unit_price_snapshot' => 118000,
-                'is_medicine_snapshot' => true,
-                'qty' => 1,
-                'line_total' => 118000,
-            ]);
-
-            $orderDisputed = Order::query()->create([
-                'order_number' => 'ORD-ANM-10410',
-                'user_id' => $taufik->id,
-                'subtotal' => 399000,
-                'shipping_total' => 0,
-                'discount_total' => 0,
-                'grand_total' => 399000,
-                'payment_method' => PaymentMethod::Qris,
-                'payment_status' => PaymentStatus::Paid,
-                'payment_reference' => 'CONF-10410',
-                'paid_at' => now()->subDays(2),
-                'shipping_recipient_name' => 'Taufik Hidayat',
-                'shipping_phone' => '081298765432',
-                'shipping_address_line_1' => 'Jl. Sudirman No. 12',
-                'shipping_city' => 'Jakarta',
-                'shipping_province' => 'DKI Jakarta',
-                'shipping_postal_code' => '10220',
-            ]);
-            $soDispute = StoreOrder::query()->create([
-                'order_id' => $orderDisputed->id,
-                'store_id' => $stores['LoomPet Studio']->id,
-                'invoice_code' => 'ORD-2405',
-                'shipping_method' => 'reguler',
-                'shipping_cost' => 0,
-                'subtotal' => 399000,
-                'status' => OrderStatus::Shipped,
-                'courier_name' => 'JNE Reguler',
-                'tracking_number' => 'JNE-77218821',
-            ]);
-            OrderItem::query()->create([
-                'store_order_id' => $soDispute->id,
-                'product_id' => $seededProducts['kasur-linen-bulat-minimalis']->id,
-                'product_name_snapshot' => 'Kasur Linen Bulat Minimalis',
-                'unit_price_snapshot' => 399000,
-                'is_medicine_snapshot' => false,
-                'qty' => 1,
-                'line_total' => 399000,
-            ]);
-
-            OrderDispute::query()->create([
-                'store_order_id' => $soDispute->id,
-                'opened_by' => $taufik->id,
-                'reason' => 'Ukuran kasur tidak sesuai spesifikasi',
-                'description' => 'Pelanggan meminta penukaran ukuran sesuai deskripsi katalog.',
-                'status' => 'open',
-            ]);
-        }
-
+        // 7. Starter Payouts Queue (order history intentionally starts clean)
         if (! StorePayout::query()->exists()) {
             StorePayout::query()->create([
                 'recipient_user_id' => $stores['Apotek Satwa Sehat']->user_id,

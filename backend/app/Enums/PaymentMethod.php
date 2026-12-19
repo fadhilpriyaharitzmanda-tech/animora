@@ -4,6 +4,7 @@ namespace App\Enums;
 
 enum PaymentMethod: string
 {
+    case Midtrans = 'midtrans';
     case VirtualAccount = 'va';
     case Qris = 'qris';
     case Ewallet = 'ewallet';
@@ -15,6 +16,7 @@ enum PaymentMethod: string
     public function label(): string
     {
         return match ($this) {
+            self::Midtrans => 'Midtrans Snap (VA, QRIS, E-Wallet, Kartu)',
             self::VirtualAccount => 'Transfer Bank Virtual Account',
             self::Qris => 'QRIS Animora',
             self::Ewallet => 'E-Wallet',

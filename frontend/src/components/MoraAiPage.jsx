@@ -65,6 +65,99 @@ function TemplateBadgeIcon({ type }) {
     );
 }
 
+function matchCatalogProductsForAi(catalog, diagnosis, title) {
+    if (!Array.isArray(catalog) || catalog.length === 0) return [];
+    if (diagnosis?.isGreeting || diagnosis?.isPetRelated === false) return [];
+
+    // Strict verified-medicine filter: never recommend pet tools/equipment/accessories
+    const medicineCatalog = catalog.filter((prod) => Boolean(prod?.isMedicine));
+    if (medicineCatalog.length === 0) return [];
+
+    const contextText = [
+        title || '',
+        diagnosis?.summary || '',
+        ...(diagnosis?.keywords || []),
+    ]
+        .join(' ')
+        .toLowerCase();
+
+    const expandedTerms = new Set(
+        (diagnosis?.keywords || [])
+            .map((k) => String(k).toLowerCase().trim())
+            .filter(Boolean)
+    );
+
+    const medicineSynonymGroups = [
+        [/kulit|lesi|krusta|keropeng|jamur|gatal|kemerahan|dermatitis|bulu/, ['dermcare', 'salep', 'kulit', 'jamur']],
+        [/mata|berair|belekan|konjungtiva|kornea/, ['optivet', 'mata', 'tetes']],
+        [/telinga|serumen|otitis|geleng|kuping/, ['auriclean', 'telinga', 'antiseptik']],
+    ];
+
+    medicineSynonymGroups.forEach(([pattern, terms]) => {
+        if (pattern.test(contextText)) {
+            terms.forEach((t) => expandedTerms.add(t));
+        }
+    });
+
+    const scored = medicineCatalog
+        .map((prod) => {
+            const haystack = [prod.name, prod.shortDescription, prod.description, prod.category]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+
+            let score = 0;
+            expandedTerms.forEach((term) => {
+                if (haystack.includes(term)) {
+                    score += 25;
+                }
+            });
+
+            return { prod, score };
+        })
+        .filter((item) => item.score >= 25);
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, 3).map((item) => item.prod);
+}
+
+function resolveMatchingExpert(experts, diagnosis, title) {
+    if (!Array.isArray(experts) || experts.length === 0) return null;
+
+    const hintText = [
+        diagnosis?.expertSpecialtyHint || '',
+        diagnosis?.petType || '',
+        title || '',
+        diagnosis?.summary || '',
+    ]
+        .join(' ')
+        .toLowerCase();
+
+    const scored = experts.map((exp) => {
+        const profile = [
+            exp.specialty,
+            exp.bio,
+            ...(exp.skills || []),
+            ...(exp.petTypes || []),
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+
+        let score = exp.available !== false ? 5 : 0;
+        const keywords = hintText.split(/[\s,&/]+/).filter((w) => w.length >= 4);
+        keywords.forEach((kw) => {
+            if (profile.includes(kw)) {
+                score += 20;
+            }
+        });
+        return { exp, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored[0]?.exp || experts[0];
+}
+
 function formatHistoryTime(rawDate) {
     if (!rawDate) return 'Baru saja';
     if (typeof rawDate === 'string' && !rawDate.includes('T') && !rawDate.includes('-')) {
@@ -83,6 +176,7 @@ export default function MoraAiPage({
     experts,
     currentUser,
     aiHistory = null,
+    aiQuota = null,
     initialPreset,
     onBackHome,
     onNavigatePath,
@@ -91,6 +185,7 @@ export default function MoraAiPage({
     onAddToCart,
     onConsultExpert,
     onScanRecorded,
+    onQuotaUpdate,
     onDeleteHistory,
     onClearHistory,
 }) {
@@ -102,7 +197,14 @@ export default function MoraAiPage({
     const [activeHistoryId, setActiveHistoryId] = useState(null);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [analyzingWithImage, setAnalyzingWithImage] = useState(false);
+    const [quotaState, setQuotaState] = useState(aiQuota);
     const [messages, setMessages] = useState([]);
+
+    useEffect(() => {
+        if (aiQuota) {
+            setQuotaState(aiQuota);
+        }
+    }, [aiQuota]);
     const [localHistoryList, setLocalHistoryList] = useState([
         { id: 'h-1', label: 'Iritasi Kulit Kucing', presetId: 'scan-skin', time: 'Hari ini' },
         { id: 'h-2', label: 'Mata Berair Ringan', presetId: 'scan-eye', time: 'Kemarin' },
@@ -242,16 +344,21 @@ export default function MoraAiPage({
         setCameraOpen(false);
     };
 
-    const inferPresetFromText = (text, fallbackId) => {
+    const inferPresetFromText = (text, fallbackId = null) => {
         const lower = (text || '').toLowerCase();
-        if (lower.includes('mata')) return 'scan-eye';
+        if (lower.includes('mata') || lower.includes('berair')) return 'scan-eye';
         if (lower.includes('telinga') || lower.includes('garuk telinga')) return 'scan-ear';
         if (lower.includes('kulit') || lower.includes('bulu') || lower.includes('jamur')) return 'scan-skin';
-        return fallbackId || 'scan-skin';
+        return fallbackId || null;
     };
 
-    const runAnalysis = async ({ presetId, pet, text, imageUrl, imageFile = null }) => {
-        const chosenPresetId = inferPresetFromText(text, presetId);
+    const runAnalysis = async ({ presetId = null, pet, text, imageUrl, imageFile = null }) => {
+        const chosenPresetId = presetId || inferPresetFromText(text, null);
+        const recentHistory = messages.slice(-3).map((m) => ({
+            role: m.role,
+            text: m.role === 'user' ? m.text : `${m.title || ''}: ${m.data?.summary || ''}`,
+        }));
+
         const userEntry = {
             id: `msg-u-${Date.now()}`,
             role: 'user',
@@ -271,14 +378,49 @@ export default function MoraAiPage({
             notes: userEntry.text,
             presetId: chosenPresetId,
             imageFile,
+            history: recentHistory,
         });
 
-        const presetObj = AI_SCAN_PRESETS.find((p) => p.id === chosenPresetId) || AI_SCAN_PRESETS[0];
+        if (response.quota) {
+            setQuotaState(response.quota);
+            if (onQuotaUpdate) {
+                onQuotaUpdate(response.quota);
+            }
+        }
+
+        if (response.error) {
+            const isQuotaError = response.error.status === 429;
+            const errorEntry = {
+                id: `msg-a-${Date.now()}`,
+                role: 'assistant',
+                title: isQuotaError ? 'Kuota Konsultasi Harian Tercapai' : 'Sesi Login Diperlukan',
+                data: {
+                    petType: pet,
+                    urgency: isQuotaError ? 'Batas Harian' : 'Butuh Login',
+                    isPetRelated: false,
+                    isErrorCard: true,
+                    errorStatus: response.error.status,
+                    summary: response.error.message,
+                    solutions: [],
+                    redFlags: [],
+                    recommendedProductIds: [],
+                    disclaimer: 'Silakan konsultasi langsung dengan Ahli Pakar Animora jika membutuhkan pendampingan segera.',
+                },
+            };
+            setMessages((prev) => [...prev, errorEntry]);
+            setIsAnalyzing(false);
+            setAnalyzingWithImage(false);
+            return;
+        }
+
+        const presetObj = chosenPresetId
+            ? AI_SCAN_PRESETS.find((p) => p.id === chosenPresetId) || null
+            : null;
 
         const aiEntry = {
             id: `msg-a-${Date.now()}`,
             role: 'assistant',
-            title: response.data?.title || presetObj.label,
+            title: response.data?.title || presetObj?.label || 'Hasil Analisis Kondisi Hewan',
             data: response.data,
         };
 
@@ -286,7 +428,12 @@ export default function MoraAiPage({
         setIsAnalyzing(false);
         setAnalyzingWithImage(false);
 
-        const resolvedTitle = response.data?.title || presetObj.label;
+        const isTransientReply = Boolean(response.data?.isGreeting) || !response.data?.id;
+        if (isTransientReply) {
+            return;
+        }
+
+        const resolvedTitle = response.data?.title || presetObj?.label || 'Hasil Analisis Kondisi Hewan';
         const resolvedId = response.data?.id || aiEntry.id;
 
         setActiveHistoryId(resolvedId);
@@ -326,7 +473,7 @@ export default function MoraAiPage({
         e.preventDefault();
         if (!promptText.trim() && !attachedImage) return;
         runAnalysis({
-            presetId: activePresetId,
+            presetId: null,
             pet: petType,
             text: promptText.trim(),
             imageUrl: attachedImage?.url || '',
@@ -662,9 +809,92 @@ export default function MoraAiPage({
                                     );
                                 }
 
-                                const recommendedProducts = (msg.data?.recommendedProductIds || [])
-                                    .map((id) => products.find((p) => p.id === id))
-                                    .filter(Boolean);
+                                const isBriefNonClinical =
+                                    Boolean(msg.data?.isGreeting) ||
+                                    Boolean(msg.data?.isErrorCard) ||
+                                    (msg.data?.isPetRelated === false && (msg.data?.solutions || []).length === 0);
+
+                                const apiMatchedProducts =
+                                    Array.isArray(msg.data?.recommendedProducts) &&
+                                    msg.data.recommendedProducts.length > 0
+                                        ? msg.data.recommendedProducts
+                                        : (msg.data?.recommendedProductIds || [])
+                                              .map((id) => products.find((p) => String(p.id) === String(id)))
+                                              .filter((p) => Boolean(p && p.isMedicine));
+
+                                const usesStrictBackendIds =
+                                    Boolean(msg.data?.aiProvider) || Array.isArray(msg.data?.recommendedProductIds);
+
+                                const recommendedProducts = isBriefNonClinical
+                                    ? []
+                                    : apiMatchedProducts.length > 0
+                                      ? apiMatchedProducts
+                                      : usesStrictBackendIds
+                                        ? []
+                                        : matchCatalogProductsForAi(products, msg.data, msg.title);
+
+                                const redFlags = Array.isArray(msg.data?.redFlags) ? msg.data.redFlags : [];
+                                const alternativeAdvice =
+                                    !isBriefNonClinical && recommendedProducts.length === 0
+                                        ? msg.data?.alternativeAdvice || null
+                                        : null;
+                                const matchedExpert = resolveMatchingExpert(experts, msg.data, msg.title);
+
+                                if (isBriefNonClinical) {
+                                    return (
+                                        <article
+                                            key={msg.id}
+                                            className={`space-y-3 rounded-2xl border p-4 sm:p-5 ${
+                                                msg.data?.isErrorCard
+                                                    ? 'border-[#FECACA] bg-[#FEF2F2]'
+                                                    : 'border-[#E5E5E5] bg-white'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between gap-3">
+                                                <div className="flex items-center gap-2.5">
+                                                    <img
+                                                        src="/images/mora-ai-icon.png"
+                                                        alt="Mora AI"
+                                                        className="h-7 w-7 rounded-full object-contain mix-blend-multiply"
+                                                    />
+                                                    <h2 className="text-[14.5px] font-semibold text-[#111111]">
+                                                        {msg.title}
+                                                    </h2>
+                                                </div>
+                                                {msg.data?.urgency && (
+                                                    <span className="rounded-lg bg-[#F5F5F5] px-2.5 py-1 text-[11px] font-semibold text-[#111111]">
+                                                        {msg.data.urgency}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-[13.5px] leading-relaxed text-[#595959]">
+                                                {msg.data.summary}
+                                            </p>
+                                            {msg.data?.isErrorCard && (
+                                                <div className="flex flex-wrap gap-2 pt-1">
+                                                    {msg.data.errorStatus === 401 ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onNavigatePath('/login')}
+                                                            className="min-h-[36px] rounded-full bg-[#111111] px-4 text-[12px] font-semibold text-white"
+                                                        >
+                                                            Login Sekarang
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onConsultExpert(matchedExpert, 'chat', msg.title)}
+                                                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#111111] px-4 text-[12px] font-semibold text-white"
+                                                        >
+                                                            <ChatIcon className="h-3.5 w-3.5" />
+                                                            <span>Konsultasi ke Ahli Pakar</span>
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </article>
+                                    );
+                                }
 
                                 return (
                                     <article
@@ -692,51 +922,108 @@ export default function MoraAiPage({
                                             </span>
                                         </div>
 
-                                        <p className="text-[14px] leading-relaxed text-[#595959]">
-                                            {msg.data.summary}
-                                        </p>
-
                                         <div>
                                             <h3 className="text-[13px] font-semibold text-[#111111]">
-                                                Solusi &amp; Langkah Awal
+                                                Ringkasan Masalah &amp; Solusi
                                             </h3>
-                                            <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[#595959]">
-                                                {(msg.data.solutions || []).map((step, i) => (
-                                                    <li key={i}>{step}</li>
-                                                ))}
-                                            </ol>
+                                            <p className="mt-1.5 text-[14px] leading-relaxed text-[#595959]">
+                                                {msg.data.summary}
+                                            </p>
                                         </div>
 
-                                        <div>
-                                            <h3 className="text-[13px] font-semibold text-[#111111]">
-                                                Produk Rekomendasi Animora
-                                            </h3>
-                                            <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-                                                {recommendedProducts.map((prod) => (
-                                                    <button
-                                                        key={prod.id}
-                                                        type="button"
-                                                        onClick={() => onOpenProduct(prod)}
-                                                        className="group flex flex-col overflow-hidden rounded-xl border border-[#E5E5E5] bg-white p-2 text-left transition-colors hover:border-[#111111] sm:p-2.5"
-                                                    >
-                                                        <div className="aspect-square w-full overflow-hidden rounded-lg bg-[#EAECEF]">
-                                                            <ProductVisual
-                                                                type={prod.visual}
-                                                                className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
-                                                            />
-                                                        </div>
-                                                        <div className="mt-2.5 px-0.5">
-                                                            <p className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-[#111111] group-hover:underline sm:text-[13px]">
-                                                                {prod.name}
-                                                            </p>
-                                                            <p className="mt-1 text-[12.5px] font-bold text-[#111111] sm:text-[13px]">
-                                                                {formatRupiah(prod.price)}
-                                                            </p>
-                                                        </div>
-                                                    </button>
-                                                ))}
+                                        {(msg.data.solutions || []).length > 0 && (
+                                            <div>
+                                                <h3 className="text-[13px] font-semibold text-[#111111]">
+                                                    Langkah Penanganan Awal
+                                                </h3>
+                                                <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[#595959]">
+                                                    {msg.data.solutions.map((step, i) => (
+                                                        <li key={i}>{step}</li>
+                                                    ))}
+                                                </ol>
                                             </div>
-                                        </div>
+                                        )}
+
+                                        {redFlags.length > 0 && (
+                                            <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3.5">
+                                                <h3 className="text-[12.5px] font-semibold text-[#991B1B]">
+                                                    Tanda Bahaya (Segera ke Klinik &lt;24 Jam)
+                                                </h3>
+                                                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12.5px] leading-relaxed text-[#7F1D1D]">
+                                                    {redFlags.map((flag, i) => (
+                                                        <li key={i}>{flag}</li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        )}
+
+                                        {recommendedProducts.length > 0 ? (
+                                            <div>
+                                                <h3 className="text-[13px] font-semibold text-[#111111]">
+                                                    Rekomendasi Obat Terverifikasi Animora
+                                                </h3>
+                                                <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+                                                    {recommendedProducts.map((prod) => (
+                                                        <button
+                                                            key={prod.id}
+                                                            type="button"
+                                                            onClick={() => onOpenProduct(prod)}
+                                                            className="group flex flex-col overflow-hidden rounded-xl border border-[#E5E5E5] bg-white p-2 text-left transition-colors hover:border-[#111111] sm:p-2.5"
+                                                        >
+                                                            <div className="aspect-square w-full overflow-hidden rounded-lg bg-[#EAECEF]">
+                                                                <ProductVisual
+                                                                    type={prod.visual}
+                                                                    className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
+                                                                />
+                                                            </div>
+                                                            <div className="mt-2.5 px-0.5">
+                                                                <p className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-[#111111] group-hover:underline sm:text-[13px]">
+                                                                    {prod.name}
+                                                                </p>
+                                                                <p className="mt-1 text-[12.5px] font-bold text-[#111111] sm:text-[13px]">
+                                                                    {formatRupiah(prod.price)}
+                                                                </p>
+                                                            </div>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            alternativeAdvice && (
+                                                <div className="rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] p-4">
+                                                    <h3 className="text-[13px] font-semibold text-[#111111]">
+                                                        Belum Ada Obat Terverifikasi yang Cocok di Katalog
+                                                    </h3>
+                                                    <p className="mt-1.5 text-[13px] leading-relaxed text-[#595959]">
+                                                        {alternativeAdvice.honestNote}
+                                                    </p>
+                                                    {alternativeAdvice.whereToBuy && (
+                                                        <p className="mt-2 text-[12.5px] leading-relaxed text-[#111111]">
+                                                            <span className="font-semibold">Alternatif tempat beli: </span>
+                                                            {alternativeAdvice.whereToBuy}
+                                                        </p>
+                                                    )}
+                                                    {Array.isArray(alternativeAdvice.brandRecommendations) &&
+                                                        alternativeAdvice.brandRecommendations.length > 0 && (
+                                                            <div className="mt-2.5">
+                                                                <p className="text-[12px] font-semibold text-[#111111]">
+                                                                    Referensi Merek Veteriner Umum (konfirmasikan dosis ke dokter):
+                                                                </p>
+                                                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                                                    {alternativeAdvice.brandRecommendations.map((brand, i) => (
+                                                                        <span
+                                                                            key={i}
+                                                                            className="rounded-full border border-[#E5E5E5] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#111111]"
+                                                                        >
+                                                                            {brand}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                </div>
+                                            )
+                                        )}
 
                                         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#F0F0F0] pt-3">
                                             <p className="text-[11px] text-[#595959]">
@@ -744,11 +1031,15 @@ export default function MoraAiPage({
                                             </p>
                                             <button
                                                 type="button"
-                                                onClick={() => onConsultExpert(experts[0], 'chat', msg.title)}
+                                                onClick={() => onConsultExpert(matchedExpert, 'chat', msg.title)}
                                                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#111111] bg-white px-4 text-[12px] font-semibold text-[#111111] transition-colors hover:bg-[#111111] hover:text-white"
                                             >
                                                 <ChatIcon className="h-3.5 w-3.5" />
-                                                <span>Tanya Ahli Pakar</span>
+                                                <span>
+                                                    {matchedExpert?.specialty
+                                                        ? `Tanya ${matchedExpert.name}`
+                                                        : 'Tanya Ahli Pakar'}
+                                                </span>
                                             </button>
                                         </div>
                                     </article>

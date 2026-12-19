@@ -1158,27 +1158,35 @@ export function NotificationsDialog({
     onMarkItemRead,
 }) {
     const unreadCount = notifications.filter((n) => !n.readAt).length;
+    const categoryLabelMap = {
+        auth: 'Akun',
+        order: 'Pesanan',
+        payment: 'Pembayaran',
+        consultation: 'Konsultasi',
+        verification: 'Verifikasi',
+        system: 'Sistem',
+    };
+
+    const formatTime = (iso) => {
+        if (!iso) return '';
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return '';
+        return date.toLocaleString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+    };
 
     return (
-        <DialogShell open={open} onClose={onClose} title="Notifikasi & Status Platform" maxWidth="max-w-lg">
-            <div className="space-y-3 text-[12px]">
-                <div className="rounded-xl bg-[#F5F5F5] p-4">
-                    <p className="font-semibold text-[#111111]">
-                        Status Sumber Data:{' '}
-                        {apiSource === 'api'
-                            ? 'Terhubung ke Laravel REST API (/api)'
-                            : 'Mode Data Lokal Frontend (Backend Offline)'}
-                    </p>
-                    <p className="mt-1 leading-relaxed text-[#595959]">
-                        Frontend React terhubung ke endpoint Laravel REST API dan PostgreSQL Supabase melalui proxy /api.
-                    </p>
-                </div>
-
+        <DialogShell open={open} onClose={onClose} title="Notifikasi Platform Animora" maxWidth="max-w-lg">
+            <div className="space-y-4 text-[12px]">
                 {notifications.length > 0 ? (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                         <div className="flex items-center justify-between">
                             <p className="font-semibold text-[#111111]">
-                                Notifikasi Akun ({unreadCount} belum dibaca)
+                                Aktivitas Akun ({unreadCount} belum dibaca)
                             </p>
                             {unreadCount > 0 && onMarkAllRead && (
                                 <button
@@ -1190,10 +1198,12 @@ export function NotificationsDialog({
                                 </button>
                             )}
                         </div>
-                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                        <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
                             {notifications.map((notif) => {
                                 const title = notif.data?.title || notif.title || 'Pembaruan Animora';
                                 const message = notif.data?.message || notif.message || '';
+                                const category = categoryLabelMap[notif.data?.category || notif.category] || 'Info';
+                                const timeText = formatTime(notif.createdAt);
                                 const isUnread = !notif.readAt;
                                 return (
                                     <button
@@ -1207,13 +1217,23 @@ export function NotificationsDialog({
                                         }`}
                                     >
                                         <div className="flex items-center justify-between gap-2">
-                                            <p className="font-semibold text-[#111111]">{title}</p>
-                                            {isUnread && (
-                                                <span className="h-2 w-2 shrink-0 rounded-full bg-[#111111]" />
-                                            )}
+                                            <div className="flex min-w-0 items-center gap-2">
+                                                <span className="shrink-0 rounded-md bg-[#EAECEF] px-2 py-0.5 text-[10px] font-semibold text-[#111111]">
+                                                    {category}
+                                                </span>
+                                                <p className="truncate font-semibold text-[#111111]">{title}</p>
+                                            </div>
+                                            <div className="flex shrink-0 items-center gap-1.5">
+                                                {timeText && (
+                                                    <span className="text-[10.5px] text-[#737373]">{timeText}</span>
+                                                )}
+                                                {isUnread && (
+                                                    <span className="h-2 w-2 rounded-full bg-[#111111]" />
+                                                )}
+                                            </div>
                                         </div>
                                         {message && (
-                                            <p className="mt-1 leading-relaxed text-[#595959]">{message}</p>
+                                            <p className="mt-1.5 leading-relaxed text-[#595959]">{message}</p>
                                         )}
                                     </button>
                                 );
@@ -1221,10 +1241,10 @@ export function NotificationsDialog({
                         </div>
                     </div>
                 ) : (
-                    <div className="rounded-xl border border-[#E5E5E5] p-4">
-                        <p className="font-semibold text-[#111111]">Pemisahan Penjual Obat Terverifikasi</p>
+                    <div className="rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] p-4">
+                        <p className="font-semibold text-[#111111]">Belum ada notifikasi aktivitas</p>
                         <p className="mt-1 leading-relaxed text-[#595959]">
-                            Semua obat hewan di katalog Animora berasal dari penjual obat yang telah lolos verifikasi Admin dan memiliki label dokter hewan.
+                            Notifikasi akun seperti berhasil masuk, pesanan dibuat, pembayaran lunas, pengiriman, hingga pesanan diterima akan muncul di sini setelah Anda login.
                         </p>
                     </div>
                 )}

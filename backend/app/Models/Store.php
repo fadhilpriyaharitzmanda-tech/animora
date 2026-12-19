@@ -28,6 +28,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'verified_by',
     'verified_at',
     'is_active',
+    'payout_bank_name',
+    'payout_account_number',
+    'payout_account_holder',
 ])]
 class Store extends Model
 {

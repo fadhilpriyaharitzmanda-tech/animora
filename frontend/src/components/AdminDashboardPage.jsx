@@ -38,6 +38,7 @@ export default function AdminDashboardPage({
     const [rejectModal, setRejectModal] = useState(null); // { type, id, title }
     const [rejectReason, setRejectReason] = useState('');
     const [adminNotice, setAdminNotice] = useState('');
+    const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
     const [categories, setCategories] = useState(CATEGORIES);
     const [petTypes, setPetTypes] = useState(PET_TYPES);
@@ -58,6 +59,19 @@ export default function AdminDashboardPage({
     const pendingExpertsCount = adminQueues.experts.filter((e) => e.status === 'pending').length;
     const totalPendingVerifications = pendingStoresCount + pendingMedicinesCount + pendingExpertsCount;
     const openDisputesCount = adminQueues.disputes.filter((d) => d.status === 'open').length;
+    const pendingPayoutsCount = (adminQueues.payouts || []).filter((p) => p.status === 'pending').length;
+    const escrowOrders = adminQueues.escrowOrders || [];
+    const escrowSummary = adminQueues.escrowSummary || {
+        paidHeldTotal: escrowOrders.reduce((s, o) => s + Number(o.amount || 0), 0),
+        paidHeldCount: escrowOrders.length,
+        pendingPayoutTotal: (adminQueues.payouts || [])
+            .filter((p) => p.status === 'pending')
+            .reduce((s, p) => s + Number(p.amount || 0), 0),
+        pendingPayoutCount: pendingPayoutsCount,
+        processedPayoutTotal: (adminQueues.payouts || [])
+            .filter((p) => p.status === 'processed')
+            .reduce((s, p) => s + Number(p.amount || 0), 0),
+    };
 
     const filterByStatus = (items) => {
         if (statusFilter === 'pending') return items.filter((item) => item.status === 'pending');
@@ -95,7 +109,7 @@ export default function AdminDashboardPage({
             badge: totalPendingVerifications,
         },
         { id: 'catalog', label: 'Katalog & Master', icon: GridIcon },
-        { id: 'transactions', label: 'Komplain & Dana', icon: BagIcon, badge: openDisputesCount },
+        { id: 'transactions', label: 'Komplain & Dana', icon: BagIcon, badge: openDisputesCount + pendingPayoutsCount },
     ];
 
     const currentSectionTitle =
@@ -179,8 +193,17 @@ export default function AdminDashboardPage({
                     </nav>
                 </div>
 
-                <div className="border-t border-white/15 pt-4">
-                    <div className="flex items-center justify-between gap-2 px-1">
+                <div className="space-y-3 border-t border-white/15 pt-4">
+                    <button
+                        type="button"
+                        onClick={() => onNavigatePath('/')}
+                        className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl border border-white/20 bg-white/10 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-white/20"
+                    >
+                        <ArrowLeftIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Kembali ke Landing Page</span>
+                    </button>
+
+                    <div className="rounded-xl bg-white/5 p-2.5 space-y-2.5">
                         <div className="flex min-w-0 items-center gap-2.5">
                             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]">
                                 <LockIcon className="h-4 w-4" />
@@ -194,17 +217,13 @@ export default function AdminDashboardPage({
                                 </p>
                             </div>
                         </div>
+
                         <button
                             type="button"
-                            onClick={() => {
-                                if (onLogout) onLogout();
-                                onNavigatePath('/');
-                            }}
-                            title="Keluar ke Beranda"
-                            aria-label="Keluar dari panel admin"
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/75 hover:bg-white/10 hover:text-white"
+                            onClick={() => setLogoutConfirmOpen(true)}
+                            className="flex min-h-[36px] w-full items-center justify-center rounded-lg border border-red-400/40 bg-red-500/15 px-3 text-[12px] font-semibold text-red-200 transition-colors hover:bg-red-500/25"
                         >
-                            <ArrowLeftIcon className="h-4 w-4" />
+                            Keluar dari Akun
                         </button>
                     </div>
                 </div>
@@ -234,13 +253,24 @@ export default function AdminDashboardPage({
                         </nav>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={() => onNavigatePath('/katalog')}
-                        className="rounded-full border border-[#E5E5E5] bg-white px-3.5 py-1.5 text-[12px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
-                    >
-                        Lihat Katalog Publik
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => onNavigatePath('/')}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#E5E5E5] bg-white px-3 text-[12px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
+                        >
+                            <ArrowLeftIcon className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Landing Page</span>
+                            <span className="sm:hidden">Beranda</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onNavigatePath('/katalog')}
+                            className="rounded-full border border-[#E5E5E5] bg-white px-3.5 py-1.5 text-[12px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
+                        >
+                            Lihat Katalog Publik
+                        </button>
+                    </div>
                 </header>
 
                 <main className="mx-auto w-full max-w-[1260px] flex-1 space-y-5 px-5 py-6 lg:px-8">
@@ -480,7 +510,7 @@ export default function AdminDashboardPage({
                                                         <div className="sm:col-span-2">
                                                             <dt className="font-semibold text-[#111111]">Dosis &amp; Peringatan</dt>
                                                             <dd className="mt-0.5">
-                                                                {med.dosage} — {med.warning}
+                                                                {med.dosage} · {med.warning}
                                                             </dd>
                                                         </div>
                                                     </dl>
@@ -763,6 +793,145 @@ export default function AdminDashboardPage({
 
                     {activeSection === 'transactions' && (
                         <div className="space-y-5">
+                            <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                <article className="rounded-2xl border border-[#EAEAEA] bg-white p-5">
+                                    <p className="text-[12px] font-medium text-[#595959]">
+                                        Dana Ditahan Escrow ({escrowSummary.paidHeldCount || 0} sub-pesanan)
+                                    </p>
+                                    <p className="mt-1.5 text-[24px] font-bold tracking-tight text-[#111111] tabular-nums">
+                                        {formatRupiah(escrowSummary.paidHeldTotal || 0)}
+                                    </p>
+                                    <p className="mt-1 text-[11.5px] text-[#737373]">
+                                        Sudah dibayar pembeli, menunggu konfirmasi barang diterima.
+                                    </p>
+                                </article>
+
+                                <article className="rounded-2xl border border-[#EAEAEA] bg-white p-5">
+                                    <p className="text-[12px] font-medium text-[#595959]">
+                                        Siap Cair ke Penjual ({escrowSummary.pendingPayoutCount || 0})
+                                    </p>
+                                    <p className="mt-1.5 text-[24px] font-bold tracking-tight text-[#111111] tabular-nums">
+                                        {formatRupiah(escrowSummary.pendingPayoutTotal || 0)}
+                                    </p>
+                                    <p className="mt-1 text-[11.5px] text-[#737373]">
+                                        Barang sudah diterima pembeli, siap ditransfer ke rekening toko.
+                                    </p>
+                                </article>
+
+                                <article className="rounded-2xl border border-[#EAEAEA] bg-white p-5">
+                                    <p className="text-[12px] font-medium text-[#595959]">
+                                        Total Sudah Dicairkan
+                                    </p>
+                                    <p className="mt-1.5 text-[24px] font-bold tracking-tight text-[#111111] tabular-nums">
+                                        {formatRupiah(escrowSummary.processedPayoutTotal || 0)}
+                                    </p>
+                                    <p className="mt-1 text-[11.5px] text-[#737373]">
+                                        Total dana yang telah ditransfer Admin ke penjual &amp; penjual obat.
+                                    </p>
+                                </article>
+                            </section>
+
+                            <section className="rounded-2xl border border-[#EAEAEA] bg-white p-5 sm:p-6">
+                                <h2 className="text-[17px] font-bold text-[#111111]">
+                                    Dana Pembayaran Masuk di Escrow ({escrowOrders.length})
+                                </h2>
+                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                    Dana ditahan aman di platform hingga pembeli mengonfirmasi pesanan diterima.
+                                </p>
+                                <div className="mt-4 space-y-2.5">
+                                    {escrowOrders.length === 0 ? (
+                                        <p className="text-[13px] text-[#595959]">
+                                            Belum ada pesanan lunas yang masih tertahan di escrow.
+                                        </p>
+                                    ) : (
+                                        escrowOrders.map((eo) => (
+                                            <div
+                                                key={eo.id}
+                                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4"
+                                            >
+                                                <div>
+                                                    <p className="font-mono text-[13px] font-bold text-[#111111]">
+                                                        {eo.invoiceCode} ({eo.orderNumber})
+                                                    </p>
+                                                    <p className="mt-0.5 text-[12px] text-[#595959]">
+                                                        Toko: {eo.storeName} ({eo.storeType === 'medicine' ? 'Penjual Obat' : 'Penjual'}) · Pembeli: {eo.buyerName} · Status: {eo.status}
+                                                    </p>
+                                                </div>
+                                                <div className="text-right">
+                                                    <span className="text-[15px] font-bold text-[#111111] tabular-nums">
+                                                        {formatRupiah(eo.amount)}
+                                                    </span>
+                                                    <p className="text-[11px] font-medium text-[#595959]">
+                                                        Ditahan Escrow
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </section>
+
+                            <section className="rounded-2xl border border-[#EAEAEA] bg-white p-5 sm:p-6">
+                                <h2 className="text-[17px] font-bold text-[#111111]">Antrean Pencairan Dana Mitra</h2>
+                                <p className="mt-0.5 text-[12.5px] text-[#595959]">
+                                    Setelah pembeli mengonfirmasi barang diterima, transfer dana escrow ke rekening Penjual atau Penjual Obat di bawah ini.
+                                </p>
+                                <div className="mt-4 space-y-3">
+                                    {adminQueues.payouts.length === 0 ? (
+                                        <p className="text-[13px] text-[#595959]">Belum ada permintaan pencairan dana.</p>
+                                    ) : (
+                                        adminQueues.payouts.map((pay) => (
+                                            <div
+                                                key={pay.id}
+                                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4"
+                                            >
+                                                <div>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <p className="text-[14px] font-semibold text-[#111111]">
+                                                            {pay.recipientName}
+                                                        </p>
+                                                        <span className="rounded-full border border-[#E5E5E5] bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#595959]">
+                                                            {pay.roleLabel}
+                                                        </span>
+                                                        {pay.invoiceCode && (
+                                                            <span className="font-mono text-[11px] text-[#737373]">
+                                                                {pay.invoiceCode}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <p className="mt-0.5 text-[12px] text-[#595959]">
+                                                        Rekening: {pay.bankInfo}
+                                                        {pay.accountHolder ? ` a.n. ${pay.accountHolder}` : ''} · Status:{' '}
+                                                        <strong className="text-[#111111]">
+                                                            {pay.status === 'processed' ? 'Sudah Ditransfer' : 'Siap Dicairkan'}
+                                                        </strong>
+                                                    </p>
+                                                </div>
+                                                <div className="flex items-center gap-3">
+                                                    <span className="text-[15px] font-bold text-[#111111] tabular-nums">
+                                                        {formatRupiah(pay.amount)}
+                                                    </span>
+                                                    {pay.status === 'pending' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                onProcessPayout(pay.id);
+                                                                setAdminNotice(
+                                                                    `Dana sebesar ${formatRupiah(pay.amount)} berhasil ditransfer ke rekening ${pay.recipientName}.`
+                                                                );
+                                                            }}
+                                                            className="min-h-[36px] rounded-full bg-[#111111] px-4 text-[12px] font-semibold text-white hover:bg-[#2B2B2B]"
+                                                        >
+                                                            Cairkan ke Rekening
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </section>
+
                             <section className="rounded-2xl border border-[#EAEAEA] bg-white p-5 sm:p-6">
                                 <h2 className="text-[17px] font-bold text-[#111111]">Komplain &amp; Dispute Pesanan</h2>
                                 <div className="mt-4 space-y-3">
@@ -820,49 +989,6 @@ export default function AdminDashboardPage({
                                     ))}
                                 </div>
                             </section>
-
-                            <section className="rounded-2xl border border-[#EAEAEA] bg-white p-5 sm:p-6">
-                                <h2 className="text-[17px] font-bold text-[#111111]">Antrean Pencairan Dana Mitra</h2>
-                                <div className="mt-4 space-y-3">
-                                    {adminQueues.payouts.map((pay) => (
-                                        <div
-                                            key={pay.id}
-                                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4"
-                                        >
-                                            <div>
-                                                <p className="text-[14px] font-semibold text-[#111111]">
-                                                    {pay.recipientName} ·{' '}
-                                                    <span className="text-[12px] font-normal text-[#595959]">
-                                                        {pay.roleLabel}
-                                                    </span>
-                                                </p>
-                                                <p className="mt-0.5 text-[12px] text-[#595959]">
-                                                    Rekening: {pay.bankInfo} · Status: {pay.status}
-                                                </p>
-                                            </div>
-                                            <div className="flex items-center gap-3">
-                                                <span className="text-[15px] font-bold text-[#111111] tabular-nums">
-                                                    {formatRupiah(pay.amount)}
-                                                </span>
-                                                {pay.status === 'pending' && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            onProcessPayout(pay.id);
-                                                            setAdminNotice(
-                                                                `Pencairan dana ke ${pay.recipientName} berhasil diproses.`
-                                                            );
-                                                        }}
-                                                        className="min-h-[36px] rounded-full bg-[#111111] px-4 text-[12px] font-semibold text-white hover:bg-[#2B2B2B]"
-                                                    >
-                                                        Proses Transfer
-                                                    </button>
-                                                )}
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </section>
                         </div>
                     )}
                 </main>
@@ -905,6 +1031,44 @@ export default function AdminDashboardPage({
                             </button>
                         </div>
                     </form>
+                </div>
+            )}
+
+            {logoutConfirmOpen && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Konfirmasi Keluar Panel Admin"
+                    className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4"
+                >
+                    <div className="w-full max-w-sm space-y-4 rounded-2xl border border-[#E5E5E5] bg-white p-6 shadow-xl">
+                        <div>
+                            <h2 className="text-[17px] font-bold text-[#111111]">Yakin mau keluar dari akun?</h2>
+                            <p className="mt-1.5 text-[13px] leading-relaxed text-[#595959]">
+                                Anda akan keluar dari Panel Administrator dan perlu login kembali di portal admin.
+                            </p>
+                        </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => setLogoutConfirmOpen(false)}
+                                className="min-h-[40px] rounded-xl border border-[#E5E5E5] bg-white px-4 text-[12.5px] font-medium text-[#111111] hover:border-[#111111]"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setLogoutConfirmOpen(false);
+                                    if (onLogout) onLogout();
+                                    onNavigatePath('/');
+                                }}
+                                className="min-h-[40px] rounded-xl bg-[#991B1B] px-5 text-[12.5px] font-semibold text-white hover:bg-[#7F1D1D]"
+                            >
+                                Ya, Keluar Akun
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>

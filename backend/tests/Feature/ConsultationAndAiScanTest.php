@@ -8,6 +8,7 @@ use App\Models\AiDiagnosis;
 use App\Models\Category;
 use App\Models\Consultation;
 use App\Models\ExpertProfile;
+use App\Models\MedicineDetail;
 use App\Models\PetType;
 use App\Models\Product;
 use App\Models\Store;
@@ -23,49 +24,177 @@ class ConsultationAndAiScanTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_ai_scan_persists_diagnosis_and_recommends_only_published_products(): void
+    private function createVerifiedMedicine(
+        Store $medicineStore,
+        Category $category,
+        PetType $petType,
+        array $attributes = [],
+    ): Product {
+        $product = Product::factory()->medicine()->create(array_merge([
+            'store_id' => $medicineStore->id,
+            'category_id' => $category->id,
+            'pet_type_id' => $petType->id,
+            'is_active' => true,
+        ], $attributes));
+
+        MedicineDetail::factory()->create([
+            'product_id' => $product->id,
+        ]);
+
+        return $product;
+    }
+
+    public function test_ai_scan_requires_authentication_and_allows_any_role(): void
+    {
+        $this->postJson('/api/ai-scan', [
+            'pet_type' => 'Kucing',
+            'notes' => 'Bercak kemerahan pada kulit.',
+        ])->assertUnauthorized();
+
+        $this->getJson('/api/ai-quota')->assertUnauthorized();
+
+        $seller = User::factory()->seller()->create();
+
+        $this->actingAs($seller, 'api')
+            ->getJson('/api/ai-quota')
+            ->assertOk()
+            ->assertJsonPath('data.usedToday', 0)
+            ->assertJsonPath('data.dailyLimit', 25)
+            ->assertJsonPath('data.remainingToday', 25);
+    }
+
+    public function test_ai_scan_greeting_skips_gemini_and_preserves_quota(): void
+    {
+        config([
+            'services.gemini.api_key' => 'test-gemini-api-key',
+            'services.gemini.model' => 'gemini-3.5-flash-lite',
+        ]);
+
+        Http::fake();
+
+        $customer = User::factory()->create();
+
+        $response = $this->actingAs($customer, 'api')->postJson('/api/ai-scan', [
+            'pet_type' => 'Kucing',
+            'notes' => 'Halo Mora!',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.isGreeting', true)
+            ->assertJsonPath('data.isPetRelated', false)
+            ->assertJsonPath('data.solutions', [])
+            ->assertJsonPath('data.recommendedProductIds', [])
+            ->assertJsonPath('quota.usedToday', 0)
+            ->assertJsonPath('quota.remainingToday', 25);
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('ai_diagnoses', 0);
+    }
+
+    public function test_ai_scan_persists_diagnosis_and_recommends_only_verified_medicines(): void
     {
         Storage::fake('local');
 
         $customer = User::factory()->create();
         $catPet = PetType::factory()->create(['name' => 'Kucing', 'slug' => 'kucing']);
-        $category = Category::factory()->create(['name' => 'Perlengkapan', 'slug' => 'perlengkapan']);
-        $store = Store::factory()->create();
+        $toolsCategory = Category::factory()->create(['name' => 'Perlengkapan', 'slug' => 'perlengkapan']);
+        $medCategory = Category::factory()->create(['name' => 'Obat & Perawatan', 'slug' => 'obat-perawatan']);
+        $generalStore = Store::factory()->create();
+        $medicineStore = Store::factory()->verifiedMedicine()->create();
 
-        $published = Product::factory()->create([
-            'store_id' => $store->id,
-            'category_id' => $category->id,
+        $verifiedMedicine = $this->createVerifiedMedicine($medicineStore, $medCategory, $catPet, [
+            'name' => 'DermCare Salep Kulit & Jamur 15g',
+            'short_description' => 'Salep kulit antijamur hewan berlabel dokter.',
+        ]);
+
+        $groomingTool = Product::factory()->create([
+            'store_id' => $generalStore->id,
+            'category_id' => $toolsCategory->id,
             'pet_type_id' => $catPet->id,
             'name' => 'Sisir Grooming Kayu Bulu Halus',
             'is_active' => true,
             'is_medicine' => false,
         ]);
 
-        $inactive = Product::factory()->create([
-            'store_id' => $store->id,
-            'category_id' => $category->id,
+        $inactiveMedicine = Product::factory()->medicine()->create([
+            'store_id' => $medicineStore->id,
+            'category_id' => $medCategory->id,
             'pet_type_id' => $catPet->id,
+            'name' => 'Salep Kulit Nonaktif',
             'is_active' => false,
         ]);
 
         $response = $this->actingAs($customer, 'api')->post('/api/ai-scan', [
             'pet_type' => 'Kucing',
-            'notes' => 'Bercak kemerahan dan bulu rontok di sekitar leher.',
+            'notes' => 'Bercak kemerahan kulit dan bulu rontok di sekitar leher.',
             'preset_id' => 'skin',
             'image' => UploadedFile::fake()->image('kulit-kucing.jpg'),
         ], ['Accept' => 'application/json']);
 
         $response->assertOk()
             ->assertJsonPath('data.petType', 'Kucing')
-            ->assertJsonPath('data.recommendedProductIds.0', $published->id);
+            ->assertJsonPath('data.recommendedProductIds.0', $verifiedMedicine->id)
+            ->assertJsonPath('quota.usedToday', 1)
+            ->assertJsonPath('quota.remainingToday', 24);
 
         $recommendedIds = $response->json('data.recommendedProductIds');
-        $this->assertNotContains($inactive->id, $recommendedIds);
+        $this->assertCount(1, $recommendedIds);
+        $this->assertNotContains($groomingTool->id, $recommendedIds);
+        $this->assertNotContains($inactiveMedicine->id, $recommendedIds);
         $this->assertDatabaseHas('ai_diagnoses', [
             'user_id' => $customer->id,
             'pet_type_label' => 'Kucing',
             'status' => 'completed',
         ]);
+    }
+
+    public function test_ai_scan_enforces_daily_account_quota_and_provides_honest_alternative_when_no_medicine_matches(): void
+    {
+        $customer = User::factory()->create();
+        $catPet = PetType::factory()->create(['name' => 'Kucing', 'slug' => 'kucing']);
+        $medCategory = Category::factory()->create(['name' => 'Obat & Perawatan', 'slug' => 'obat-perawatan']);
+        $medicineStore = Store::factory()->verifiedMedicine()->create();
+
+        // Only skin medicine exists, unrelated to cat respiratory/flu symptoms
+        $this->createVerifiedMedicine($medicineStore, $medCategory, $catPet, [
+            'name' => 'DermCare Salep Kulit & Jamur 15g',
+            'short_description' => 'Salep kulit antijamur.',
+        ]);
+
+        $noMatchResponse = $this->actingAs($customer, 'api')->postJson('/api/ai-scan', [
+            'pet_type' => 'Kucing',
+            'notes' => 'Kucing saya bersin flu berat dan batuk sejak dua hari lalu.',
+        ]);
+
+        $noMatchResponse->assertOk()
+            ->assertJsonPath('data.recommendedProductIds', [])
+            ->assertJsonPath('quota.usedToday', 1);
+
+        $this->assertNotEmpty($noMatchResponse->json('data.alternativeAdvice.honestNote'));
+        $this->assertNotEmpty($noMatchResponse->json('data.alternativeAdvice.whereToBuy'));
+        $this->assertNotEmpty($noMatchResponse->json('data.alternativeAdvice.brandRecommendations'));
+
+        // Fill remaining 24 scans today to reach daily limit of 25
+        for ($i = 0; $i < 24; $i++) {
+            AiDiagnosis::query()->create([
+                'user_id' => $customer->id,
+                'pet_type_label' => 'Kucing',
+                'title' => "Scan {$i}",
+                'ai_summary' => 'Ringkasan',
+                'urgency_level' => 'self_care',
+                'recommended_solutions' => ['Pantau kondisi.'],
+                'disclaimer' => 'Disclaimer',
+                'ai_provider' => 'animora-clinical-screening-v1',
+                'status' => 'completed',
+            ]);
+        }
+
+        $this->actingAs($customer, 'api')->postJson('/api/ai-scan', [
+            'pet_type' => 'Kucing',
+            'notes' => 'Kulit gatal dan kemerahan lagi.',
+        ])->assertStatus(429)
+            ->assertJsonPath('quota.usedToday', 25)
+            ->assertJsonPath('quota.remainingToday', 0);
     }
 
     public function test_pending_expert_is_forbidden_from_approving_hire_and_verified_expert_can_complete_lifecycle(): void
@@ -187,16 +316,12 @@ class ConsultationAndAiScanTest extends TestCase
         ]);
 
         $catPet = PetType::factory()->create(['name' => 'Kucing', 'slug' => 'kucing']);
-        $category = Category::factory()->create(['name' => 'Perlengkapan', 'slug' => 'perlengkapan']);
-        $store = Store::factory()->create();
+        $category = Category::factory()->create(['name' => 'Obat & Perawatan', 'slug' => 'obat-perawatan']);
+        $medicineStore = Store::factory()->verifiedMedicine()->create();
 
-        $matchedProduct = Product::factory()->create([
-            'store_id' => $store->id,
-            'category_id' => $category->id,
-            'pet_type_id' => $catPet->id,
+        $matchedMedicine = $this->createVerifiedMedicine($medicineStore, $category, $catPet, [
             'name' => 'Spray Antiseptik Jamur Kulit Kucing',
-            'is_active' => true,
-            'is_medicine' => false,
+            'short_description' => 'Antijamur topikal berlabel dokter untuk kulit kucing.',
         ]);
 
         Http::fake([
@@ -207,6 +332,7 @@ class ConsultationAndAiScanTest extends TestCase
                             'parts' => [
                                 [
                                     'text' => json_encode([
+                                        'is_pet_related' => true,
                                         'title' => 'Indikasi Dermatitis Jamur Ringan',
                                         'urgency' => 'monitor_and_consult',
                                         'summary' => 'Terlihat area kemerahan melingkar yang mengarah pada dermatitis ringan.',
@@ -214,6 +340,9 @@ class ConsultationAndAiScanTest extends TestCase
                                             'Bersihkan area kulit secara lembut.',
                                             'Jaga area kulit tetap kering.',
                                         ],
+                                        'red_flags' => ['Bercak melebar cepat ke area mata.'],
+                                        'recommended_product_ids' => [$matchedMedicine->id],
+                                        'expert_specialty_hint' => 'Kulit & Jamur',
                                         'keywords' => ['jamur', 'antiseptik'],
                                     ], JSON_THROW_ON_ERROR),
                                 ],
@@ -235,12 +364,18 @@ class ConsultationAndAiScanTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('data.title', 'Indikasi Dermatitis Jamur Ringan')
             ->assertJsonPath('data.urgencyCode', 'monitor_and_consult')
-            ->assertJsonPath('data.recommendedProductIds.0', $matchedProduct->id);
+            ->assertJsonPath('data.aiProvider', 'gemini:gemini-3.5-flash-lite')
+            ->assertJsonPath('data.recommendedProductIds.0', $matchedMedicine->id)
+            ->assertJsonPath('data.redFlags.0', 'Bercak melebar cepat ke area mata.')
+            ->assertJsonPath('data.expertSpecialtyHint', 'Kulit & Jamur');
 
-        Http::assertSent(function ($request): bool {
+        Http::assertSent(function ($request) use ($matchedMedicine): bool {
             $body = $request->data();
+            $promptText = (string) ($body['contents'][0]['parts'][0]['text'] ?? '');
 
             return $request->hasHeader('x-goog-api-key', 'test-gemini-api-key')
+                && str_contains($promptText, "ID={$matchedMedicine->id}")
+                && str_contains($promptText, 'KATALOG OBAT TERVERIFIKASI ANIMORA')
                 && isset($body['contents'][0]['parts'][1]['inlineData']['data']);
         });
 
@@ -249,6 +384,89 @@ class ConsultationAndAiScanTest extends TestCase
             'title' => 'Indikasi Dermatitis Jamur Ringan',
             'ai_provider' => 'gemini:gemini-3.5-flash-lite',
         ]);
+    }
+
+    public function test_ai_scan_prioritizes_valid_verified_medicine_ids_selected_by_gemini(): void
+    {
+        Storage::fake('local');
+
+        config([
+            'services.gemini.api_key' => 'test-gemini-api-key',
+            'services.gemini.model' => 'gemini-3.5-flash-lite',
+        ]);
+
+        $dogPet = PetType::factory()->create(['name' => 'Anjing', 'slug' => 'anjing']);
+        $category = Category::factory()->create(['name' => 'Obat & Perawatan', 'slug' => 'obat-perawatan']);
+        $toolsCategory = Category::factory()->create(['name' => 'Perlengkapan', 'slug' => 'perlengkapan']);
+        $generalStore = Store::factory()->create();
+        $medicineStore = Store::factory()->verifiedMedicine()->create();
+
+        $earMedicine = $this->createVerifiedMedicine($medicineStore, $category, $dogPet, [
+            'name' => 'AuriClean Pembersih Telinga 60ml',
+            'short_description' => 'Cairan antiseptik telinga anjing.',
+        ]);
+
+        $nonMedicineTool = Product::factory()->create([
+            'store_id' => $generalStore->id,
+            'category_id' => $toolsCategory->id,
+            'pet_type_id' => $dogPet->id,
+            'name' => 'Kasur Linen Bulat Minimalis',
+            'is_active' => true,
+            'is_medicine' => false,
+        ]);
+
+        $inactiveProduct = Product::factory()->medicine()->create([
+            'store_id' => $medicineStore->id,
+            'category_id' => $category->id,
+            'pet_type_id' => $dogPet->id,
+            'name' => 'Obat Nonaktif',
+            'is_active' => false,
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                [
+                                    'text' => json_encode([
+                                        'is_pet_related' => true,
+                                        'title' => 'Otitis Telinga Ringan',
+                                        'urgency' => 'monitor_and_consult',
+                                        'summary' => 'Telinga tampak kemerahan dengan penumpukan kotoran ringan.',
+                                        'solutions' => [
+                                            'Bersihkan daun telinga secara perlahan.',
+                                            'Pantau intensitas menggeleng selama 48 jam.',
+                                        ],
+                                        'recommended_product_ids' => [999999, $nonMedicineTool->id, $inactiveProduct->id, $earMedicine->id],
+                                        'keywords' => ['telinga', 'otitis'],
+                                    ], JSON_THROW_ON_ERROR),
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $customer = User::factory()->create();
+
+        $response = $this->actingAs($customer, 'api')->postJson('/api/ai-scan', [
+            'pet_type' => 'Anjing',
+            'notes' => 'Anjing saya sering menggelengkan kepala dan menggaruk telinga.',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.title', 'Otitis Telinga Ringan')
+            ->assertJsonPath('data.solutions.0', 'Bersihkan daun telinga secara perlahan.')
+            ->assertJsonPath('data.recommendedProductIds.0', $earMedicine->id);
+
+        $recommendedIds = $response->json('data.recommendedProductIds');
+        $this->assertCount(1, $recommendedIds);
+        $this->assertNotContains($nonMedicineTool->id, $recommendedIds);
+        $this->assertNotContains($inactiveProduct->id, $recommendedIds);
+        $this->assertNotContains(999999, $recommendedIds);
     }
 
     public function test_user_can_delete_own_ai_diagnosis_history_and_cannot_delete_foreign_records(): void

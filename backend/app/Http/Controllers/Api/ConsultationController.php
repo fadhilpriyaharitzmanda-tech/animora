@@ -15,6 +15,7 @@ use App\Models\Consultation;
 use App\Models\ConsultationMessage;
 use App\Models\ExpertProfile;
 use App\Models\PaymentTransaction;
+use App\Notifications\PlatformStatusNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -116,6 +117,23 @@ class ConsultationController extends Controller
                 'messages',
             ]);
         });
+
+        $expertName = $expert->user?->name ?? 'Ahli Pakar';
+        $user->notify(new PlatformStatusNotification(
+            title: $type === ConsultationType::Hire ? 'Permintaan Hire Dikirim' : 'Konsultasi Dimulai',
+            message: $type === ConsultationType::Hire
+                ? "Permintaan pendampingan {$consultation->consultation_code} dengan {$expertName} telah dikirim."
+                : "Sesi chat konsultasi {$consultation->consultation_code} bersama {$expertName} siap digunakan.",
+            category: 'consultation',
+            meta: ['consultation_id' => $consultation->id],
+        ));
+
+        $expert->user?->notify(new PlatformStatusNotification(
+            title: $type === ConsultationType::Hire ? 'Permintaan Hire Baru' : 'Konsultasi Chat Baru',
+            message: "{$user->name} membuka sesi {$consultation->consultation_code} untuk {$consultation->pet_name_type}.",
+            category: 'consultation',
+            meta: ['consultation_id' => $consultation->id],
+        ));
 
         return response()->json([
             'data' => new ConsultationResource($consultation),

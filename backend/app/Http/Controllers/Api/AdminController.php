@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\ApprovalStatus;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
 use App\Enums\StoreType;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
@@ -16,7 +18,10 @@ use App\Models\OrderDispute;
 use App\Models\PetType;
 use App\Models\Product;
 use App\Models\Store;
+use App\Models\StoreOrder;
 use App\Models\StorePayout;
+use App\Notifications\PlatformStatusNotification;
+use App\Services\EscrowPayoutService;
 use App\Services\VerificationAuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -257,21 +262,61 @@ class AdminController extends Controller
             ]);
 
         $payouts = StorePayout::query()
+            ->with(['storeOrder:id,order_id,invoice_code', 'storeOrder.order:id,order_number', 'store:id,name,type,payout_bank_name,payout_account_number,payout_account_holder'])
             ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('created_at')
             ->get()
             ->map(fn (StorePayout $payout) => [
                 'id' => $payout->id,
-                'recipientName' => $payout->recipient_name_snapshot ?: $payout->account_holder,
-                'roleLabel' => $payout->role_label_snapshot ?: 'Mitra',
+                'storeOrderId' => $payout->store_order_id,
+                'invoiceCode' => $payout->storeOrder?->invoice_code,
+                'orderNumber' => $payout->storeOrder?->order?->order_number,
+                'recipientName' => $payout->recipient_name_snapshot ?: ($payout->store?->name ?: $payout->account_holder),
+                'roleLabel' => $payout->role_label_snapshot ?: ($payout->store?->type === StoreType::Medicine ? 'Penjual Obat' : 'Mitra'),
+                'bankName' => $payout->bank_name,
+                'accountNumber' => $payout->account_number,
+                'accountHolder' => $payout->account_holder,
                 'bankInfo' => "{$payout->bank_name} ··· {$payout->account_number}",
                 'amount' => $payout->amount,
                 'status' => $payout->status,
+                'processedAt' => $payout->processed_at?->toIso8601String(),
+                'createdAt' => $payout->created_at?->toIso8601String(),
             ]);
+
+        $heldStoreOrders = StoreOrder::query()
+            ->whereHas('order', fn ($q) => $q->where('payment_status', PaymentStatus::Paid))
+            ->whereNotIn('status', [OrderStatus::Completed->value, OrderStatus::Cancelled->value])
+            ->with(['order:id,order_number,shipping_recipient_name,paid_at', 'store:id,name,type'])
+            ->orderByDesc('created_at')
+            ->get();
+
+        $paidHeldTotal = (int) $heldStoreOrders->sum(fn (StoreOrder $so) => (int) $so->subtotal + (int) $so->shipping_cost);
+        $pendingPayoutTotal = (int) $payouts->where('status', 'pending')->sum('amount');
+        $processedPayoutTotal = (int) $payouts->where('status', 'processed')->sum('amount');
+
+        $escrowOrders = $heldStoreOrders->map(fn (StoreOrder $so) => [
+            'id' => $so->id,
+            'orderNumber' => $so->order?->order_number,
+            'invoiceCode' => $so->invoice_code,
+            'storeName' => $so->store?->name,
+            'storeType' => $so->store?->type?->value,
+            'buyerName' => $so->order?->shipping_recipient_name,
+            'status' => $so->status?->value,
+            'amount' => (int) $so->subtotal + (int) $so->shipping_cost,
+            'paidAt' => $so->order?->paid_at?->toIso8601String(),
+        ]);
 
         return response()->json([
             'data' => [
                 'orders' => OrderResource::collection($orders),
+                'escrowOrders' => $escrowOrders->values()->all(),
+                'escrowSummary' => [
+                    'paidHeldTotal' => $paidHeldTotal,
+                    'paidHeldCount' => $escrowOrders->count(),
+                    'pendingPayoutTotal' => $pendingPayoutTotal,
+                    'pendingPayoutCount' => $payouts->where('status', 'pending')->count(),
+                    'processedPayoutTotal' => $processedPayoutTotal,
+                ],
                 'disputes' => $disputes->values()->all(),
                 'payouts' => $payouts->values()->all(),
             ],
@@ -281,8 +326,11 @@ class AdminController extends Controller
     /**
      * Resolve an order dispute opened by a buyer.
      */
-    public function resolveDispute(Request $request, OrderDispute $orderDispute): JsonResponse
-    {
+    public function resolveDispute(
+        Request $request,
+        OrderDispute $orderDispute,
+        EscrowPayoutService $escrowPayouts,
+    ): JsonResponse {
         $validated = $request->validate([
             'status' => ['required', 'string', 'in:investigating,resolved_refund,resolved_release,closed'],
             'resolution_notes' => ['nullable', 'string', 'max:2000'],
@@ -297,6 +345,19 @@ class AdminController extends Controller
             'resolved_at' => $isFinal ? now() : null,
         ]);
 
+        if ($validated['status'] === 'resolved_release') {
+            $orderDispute->loadMissing('storeOrder.order');
+            if ($orderDispute->storeOrder) {
+                if ($orderDispute->storeOrder->status !== OrderStatus::Completed) {
+                    $orderDispute->storeOrder->update([
+                        'status' => OrderStatus::Completed,
+                        'completed_at' => now(),
+                    ]);
+                }
+                $escrowPayouts->releaseForStoreOrder($orderDispute->storeOrder);
+            }
+        }
+
         return response()->json([
             'data' => $orderDispute->fresh(),
             'message' => 'Status komplain pesanan diperbarui.',
@@ -304,7 +365,7 @@ class AdminController extends Controller
     }
 
     /**
-     * Process a pending store or expert payout disbursement.
+     * Process a pending store or expert payout disbursement and notify recipient.
      */
     public function processPayout(Request $request, StorePayout $storePayout): JsonResponse
     {
@@ -312,15 +373,34 @@ class AdminController extends Controller
             return response()->json(['message' => 'Pencairan dana ini sudah diproses sebelumnya.'], 422);
         }
 
+        $storePayout->loadMissing(['recipient', 'store.owner', 'storeOrder:id,invoice_code,order_id']);
+
         $storePayout->update([
             'status' => 'processed',
             'processed_by' => $request->user()->id,
             'processed_at' => now(),
         ]);
 
+        $recipient = $storePayout->recipient ?: $storePayout->store?->owner;
+        $formattedAmount = 'Rp '.number_format((int) $storePayout->amount, 0, ',', '.');
+        $invoiceText = $storePayout->storeOrder?->invoice_code
+            ? " untuk {$storePayout->storeOrder->invoice_code}"
+            : '';
+
+        $recipient?->notify(new PlatformStatusNotification(
+            title: 'Dana Telah Dicairkan ke Rekening',
+            message: "Admin telah mentransfer dana sebesar {$formattedAmount}{$invoiceText} ke rekening {$storePayout->bank_name} ({$storePayout->account_number}).",
+            category: 'payout',
+            meta: [
+                'store_payout_id' => $storePayout->id,
+                'store_order_id' => $storePayout->store_order_id,
+                'amount' => (int) $storePayout->amount,
+            ],
+        ));
+
         return response()->json([
             'data' => $storePayout->fresh(),
-            'message' => 'Pencairan dana ditandai selesai diproses.',
+            'message' => 'Pencairan dana berhasil ditransfer ke rekening mitra.',
         ]);
     }
 

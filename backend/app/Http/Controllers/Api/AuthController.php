@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ApiToken;
 use App\Models\PetType;
 use App\Models\User;
+use App\Notifications\PlatformStatusNotification;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -57,6 +58,7 @@ class AuthController extends Controller
         }
 
         $token = $user->createApiToken('portal-login');
+        $this->notifyPlatformLogin($user, 'portal Animora');
 
         return response()->json([
             'data' => $this->formatUserPayload($user),
@@ -104,6 +106,7 @@ class AuthController extends Controller
         }
 
         $token = $user->createApiToken('admin-login');
+        $this->notifyPlatformLogin($user, 'panel Administrator');
 
         return response()->json([
             'data' => $this->formatUserPayload($user),
@@ -222,6 +225,9 @@ class AuthController extends Controller
 
         $requiresAdminVerification = $role === UserRole::MedicineSeller || $role === UserRole::Expert;
         $token = $requiresAdminVerification ? null : $user->createApiToken('portal-register');
+        if (! $requiresAdminVerification) {
+            $this->notifyPlatformLogin($user, 'pendaftaran Animora');
+        }
 
         return response()->json([
             'data' => $this->formatUserPayload($user),
@@ -435,6 +441,7 @@ class AuthController extends Controller
             ])->saveQuietly();
 
             $apiToken = $user->createApiToken('google-oauth');
+            $this->notifyPlatformLogin($user, 'Google OAuth');
 
             return $this->frontendRedirectSuccess('/login', $user, $apiToken);
         }
@@ -454,6 +461,7 @@ class AuthController extends Controller
             ]);
 
             $apiToken = $newUser->createApiToken('google-oauth');
+            $this->notifyPlatformLogin($newUser, 'Google OAuth');
 
             return $this->frontendRedirectSuccess('/login', $newUser, $apiToken);
         }
@@ -553,6 +561,7 @@ class AuthController extends Controller
             ])->saveQuietly();
 
             $token = $user->createApiToken('google-id-token');
+            $this->notifyPlatformLogin($user, 'Google OAuth');
 
             return response()->json([
                 'data' => $this->formatUserPayload($user),
@@ -590,12 +599,29 @@ class AuthController extends Controller
         ]);
 
         $token = $newUser->createApiToken('google-id-token');
+        $this->notifyPlatformLogin($newUser, 'Google OAuth');
 
         return response()->json([
             'data' => $this->formatUserPayload($newUser),
             'token' => $token,
             'message' => 'Akun Google berhasil didaftarkan dan masuk.',
         ], 201);
+    }
+
+    /**
+     * Store a database notification recording a successful portal authentication event.
+     */
+    private function notifyPlatformLogin(User $user, string $methodLabel = 'portal Animora'): void
+    {
+        $roleLabel = $user->role?->label() ?? 'Pengguna';
+        $user->notify(new PlatformStatusNotification(
+            title: 'Berhasil Masuk Akun',
+            message: "Anda berhasil masuk ke {$methodLabel} sebagai {$roleLabel} ({$user->email}).",
+            category: 'auth',
+            meta: [
+                'role' => $user->role?->value,
+            ],
+        ));
     }
 
     /**

@@ -232,7 +232,9 @@ export default function CatalogPage({
 
             <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[225px_1fr]">
                 <aside aria-label="Filter katalog produk" className="hidden lg:block">
-                    {sidebarContent}
+                    <div className="sticky top-[132px] max-h-[calc(100dvh-152px)] overflow-y-auto pr-1 no-scrollbar">
+                        {sidebarContent}
+                    </div>
                 </aside>
 
                 <section aria-label="Daftar produk Animora">

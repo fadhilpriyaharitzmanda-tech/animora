@@ -102,3 +102,73 @@ dialog.animora-dialog::backdrop {
         opacity: 1;
     }
 }
+
+@keyframes animora-ring-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.72);
+    }
+    70% {
+        opacity: 1;
+        transform: scale(1.04);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes animora-check-draw {
+    0% {
+        stroke-dashoffset: 36;
+    }
+    100% {
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes animora-sparkle-float {
+    0%,
+    100% {
+        transform: translateY(0px) scale(1);
+    }
+    50% {
+        transform: translateY(-6px) scale(1.1);
+    }
+}
+
+@keyframes animora-pulse-soft {
+    0%,
+    100% {
+        transform: scale(1);
+        opacity: 0.7;
+    }
+    50% {
+        transform: scale(1.06);
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .animora-success-ring-outer {
+        animation: animora-ring-pop 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards,
+            animora-pulse-soft 2.6s ease-in-out 550ms infinite;
+    }
+    .animora-success-ring-mid {
+        animation: animora-ring-pop 450ms cubic-bezier(0.22, 1, 0.36, 1) 60ms backwards;
+    }
+    .animora-success-circle {
+        animation: animora-ring-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) 110ms backwards;
+    }
+    .animora-success-check {
+        stroke-dasharray: 36;
+        stroke-dashoffset: 36;
+        animation: animora-check-draw 420ms cubic-bezier(0.22, 1, 0.36, 1) 340ms forwards;
+    }
+    .animora-success-sparkle {
+        animation: animora-sparkle-float 2.8s ease-in-out infinite;
+    }
+    .animora-success-sparkle-delay {
+        animation: animora-sparkle-float 3.2s ease-in-out 450ms infinite;
+    }
+}

@@ -64,6 +64,7 @@ async function requestJson(path, options = {}) {
     if (!response.ok) {
         const error = new Error(data?.message || `HTTP ${response.status}`);
         error.status = response.status;
+        error.payload = data;
         throw error;
     }
 
@@ -94,14 +95,43 @@ export async function fetchExperts() {
     return { data: EXPERTS, source: 'local' };
 }
 
-export async function submitAiScan({ petType, notes, presetId, imageFile = null }) {
+export async function fetchAiQuotaApi() {
+    if (!hasAuthToken()) {
+        return { ok: false, data: null, source: 'local' };
+    }
     try {
+        const payload = await requestJson('/ai-quota');
+        if (payload?.data) {
+            return { ok: true, data: payload.data, source: 'api' };
+        }
+    } catch (err) {
+        return { ok: false, status: err.status, message: err.message, source: 'api' };
+    }
+    return { ok: false, data: null, source: 'local' };
+}
+
+export async function submitAiScan({ petType, notes, presetId, imageFile = null, history = [] }) {
+    try {
+        const trimmedHistory = Array.isArray(history)
+            ? history
+                  .slice(-3)
+                  .map((item) => ({
+                      role: item.role || 'user',
+                      text: String(item.text || '').slice(0, 220),
+                  }))
+                  .filter((item) => item.text.trim() !== '')
+            : [];
+
         let body;
         if (imageFile instanceof File) {
             const formData = new FormData();
             formData.append('pet_type', petType);
             if (notes) formData.append('notes', notes);
             if (presetId) formData.append('preset_id', presetId);
+            trimmedHistory.forEach((item, idx) => {
+                formData.append(`history[${idx}][role]`, item.role);
+                formData.append(`history[${idx}][text]`, item.text);
+            });
             formData.append('image', imageFile);
             body = formData;
         } else {
@@ -109,6 +139,7 @@ export async function submitAiScan({ petType, notes, presetId, imageFile = null 
                 pet_type: petType,
                 notes,
                 preset_id: presetId,
+                history: trimmedHistory,
             });
         }
 
@@ -117,20 +148,114 @@ export async function submitAiScan({ petType, notes, presetId, imageFile = null 
             body,
         });
         if (payload?.data) {
-            return { data: payload.data, source: 'api' };
+            return { data: payload.data, quota: payload.quota || null, source: 'api' };
         }
-    } catch {
-        // Fallback to local preset analysis when backend server is offline
+    } catch (err) {
+        if (err?.status === 401 || err?.status === 429 || err?.status === 422) {
+            return {
+                data: null,
+                quota: err?.payload?.quota || null,
+                error: {
+                    status: err.status,
+                    message: err.message,
+                },
+                source: 'api',
+            };
+        }
+        // Fallback to local preview analysis when backend server is truly offline
+    }
+
+    const cleanNotes = String(notes || '')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+        .trim();
+    const isSimpleGreeting =
+        !(imageFile instanceof File) &&
+        !presetId &&
+        ['halo', 'hai', 'hi', 'hello', 'pagi', 'siang', 'sore', 'malam', 'halo mora', 'hai mora', 'tes', 'ok', 'oke', 'terima kasih', 'makasih'].includes(
+            cleanNotes
+        );
+
+    if (isSimpleGreeting) {
+        return {
+            data: {
+                title: 'Mora AI Siap Membantu',
+                petType,
+                urgency: 'Sapaan Singkat',
+                isPetRelated: false,
+                isGreeting: true,
+                summary:
+                    'Halo! Saya Mora AI. Silakan sampaikan keluhan atau unggah foto kondisi hewan peliharaan Anda agar saya bisa membantu skrining awal dan mencocokkan obat terverifikasi.',
+                solutions: [],
+                redFlags: [],
+                recommendedProductIds: [],
+                alternativeAdvice: null,
+                disclaimer:
+                    'Hasil analisis AI bersifat skrining awal dan tidak menggantikan pemeriksaan fisik dokter hewan.',
+            },
+            source: 'local',
+        };
+    }
+
+    const combined = `${presetId || ''} ${notes || ''}`.toLowerCase();
+    if (
+        combined.includes('muntah') ||
+        combined.includes('diare') ||
+        combined.includes('mencret') ||
+        combined.includes('nafsu makan') ||
+        combined.includes('pencernaan') ||
+        combined.includes('flu') ||
+        combined.includes('batuk')
+    ) {
+        return {
+            data: {
+                title: 'Keluhan Pencernaan atau Pernapasan',
+                petType,
+                urgency: 'Pantau & Konsultasi',
+                isPetRelated: true,
+                summary: `Keluhan pada ${petType} memerlukan perhatian hidrasi cairan bersih serta evaluasi dosis medis dari dokter hewan.`,
+                solutions: [
+                    'Berikan air minum matang bersih sedikit demi sedikit secara berkala.',
+                    'Istirahatkan hewan di tempat hangat dan pantau gejala selama 24 jam.',
+                    'Segera hubungi Ahli Pakar Animora jika keluhan berlangsung lebih dari 24 jam.',
+                ],
+                redFlags: ['Muntah/diare berulang lebih dari 3 kali sehari atau disertai lemas berat.'],
+                recommendedProductIds: [],
+                alternativeAdvice: {
+                    honestNote: `Saat ini katalog obat terverifikasi di Animora belum memiliki produk khusus untuk keluhan tersebut pada ${petType}.`,
+                    whereToBuy: 'Klinik dokter hewan terdekat atau apotek veteriner berizin resmi.',
+                    brandRecommendations: ['Oralit Hewan / Pedialyte Vet', 'Pro Plan Veterinary FortiFlora', 'Zoetis'],
+                },
+                expertSpecialtyHint: 'Nutrisi & Pencernaan',
+                disclaimer:
+                    'Hasil analisis AI bersifat skrining awal dan tidak menggantikan pemeriksaan fisik dokter hewan.',
+            },
+            source: 'local',
+        };
     }
 
     const fallback = AI_SCAN_PRESETS.find((p) => p.id === presetId) || AI_SCAN_PRESETS[0];
+    const verifiedMedicineIds = (fallback.recommendedProductIds || []).filter((id) =>
+        PRODUCTS.some((prod) => String(prod.id) === String(id) && prod.isMedicine)
+    );
     return {
         data: {
+            title: fallback.label,
             petType,
             urgency: fallback.urgency,
+            isPetRelated: true,
             summary: fallback.summary,
             solutions: fallback.solutions,
-            recommendedProductIds: fallback.recommendedProductIds,
+            redFlags: ['Segera periksa langsung bila kondisi tampak memburuk dalam 24 jam.'],
+            recommendedProductIds: verifiedMedicineIds,
+            alternativeAdvice:
+                verifiedMedicineIds.length === 0
+                    ? {
+                          honestNote: `Saat ini belum ada obat terverifikasi Animora yang cocok untuk ${fallback.label}.`,
+                          whereToBuy: 'Klinik dokter hewan atau apotek veteriner resmi.',
+                          brandRecommendations: ['Zoetis', 'Virbac'],
+                      }
+                    : null,
             disclaimer:
                 'Hasil analisis AI bersifat skrining awal dan tidak menggantikan pemeriksaan fisik dokter hewan.',
         },
@@ -526,6 +651,195 @@ export async function validatePromoCodeApi(code, subtotal) {
     }
 }
 
+const ADDRESS_CACHE_KEY_PREFIX = 'animora_cached_addresses_';
+
+export function getCachedAddresses(userId) {
+    if (typeof window === 'undefined' || !userId) return [];
+    try {
+        const raw = window.localStorage.getItem(`${ADDRESS_CACHE_KEY_PREFIX}${userId}`);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+export function saveCachedAddresses(userId, addresses) {
+    if (typeof window === 'undefined' || !userId) return;
+    try {
+        window.localStorage.setItem(
+            `${ADDRESS_CACHE_KEY_PREFIX}${userId}`,
+            JSON.stringify(Array.isArray(addresses) ? addresses : [])
+        );
+    } catch {
+        // Ignore quota errors
+    }
+}
+
+export async function fetchMyAddressesApi() {
+    if (!hasAuthToken()) {
+        return { ok: false, data: [], source: 'local' };
+    }
+    try {
+        const res = await requestJson('/addresses');
+        if (Array.isArray(res?.data)) {
+            return { ok: true, data: res.data, source: 'api' };
+        }
+    } catch {
+        // Fallback when offline
+    }
+    return { ok: false, data: [], source: 'local' };
+}
+
+export async function createAddressApi(payload) {
+    if (!hasAuthToken()) {
+        return { ok: false, source: 'local' };
+    }
+    try {
+        const res = await requestJson('/addresses', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+        if (res?.data) {
+            return { ok: true, data: res.data, source: 'api' };
+        }
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
+    return { ok: false, source: 'local' };
+}
+
+export async function updateAddressApi(addressId, payload) {
+    if (!hasAuthToken() || typeof addressId !== 'number') {
+        return { ok: false, source: 'local' };
+    }
+    try {
+        const res = await requestJson(`/addresses/${addressId}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        });
+        if (res?.data) {
+            return { ok: true, data: res.data, message: res.message, source: 'api' };
+        }
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
+    return { ok: false, source: 'local' };
+}
+
+export async function deleteAddressApi(addressId) {
+    if (!hasAuthToken() || typeof addressId !== 'number') {
+        return { ok: false, source: 'local' };
+    }
+    try {
+        const res = await requestJson(`/addresses/${addressId}`, {
+            method: 'DELETE',
+        });
+        return { ok: true, message: res?.message, source: 'api' };
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
+}
+
+export async function fetchMidtransConfigApi() {
+    try {
+        const res = await requestJson('/payments/midtrans/config');
+        if (res?.data) {
+            return { ok: true, data: res.data, source: 'api' };
+        }
+    } catch {
+        // Fallback when offline
+    }
+    return { ok: false, data: { isConfigured: false, clientKey: '', snapJsUrl: 'https://app.sandbox.midtrans.com/snap/snap.js' }, source: 'local' };
+}
+
+export async function createMidtransTokenApi(orderNumber) {
+    if (!hasAuthToken()) {
+        return { ok: false, configured: false, source: 'local', message: 'Login diperlukan untuk pembayaran Midtrans.' };
+    }
+    try {
+        const res = await requestJson(`/orders/${encodeURIComponent(orderNumber)}/midtrans-token`, {
+            method: 'POST',
+        });
+        if (res?.data) {
+            return {
+                ok: Boolean(res.data.ok),
+                configured: Boolean(res.data.configured),
+                data: res.data,
+                message: res.message || res.data.message || '',
+                source: 'api',
+            };
+        }
+    } catch (err) {
+        return { ok: false, configured: true, source: 'api', message: err.message };
+    }
+    return { ok: false, configured: false, source: 'local' };
+}
+
+export async function checkMidtransStatusApi(orderNumber) {
+    if (!hasAuthToken()) {
+        return { ok: false, paid: false, source: 'local', message: 'Silakan login terlebih dahulu.' };
+    }
+    try {
+        const res = await requestJson(`/orders/${encodeURIComponent(orderNumber)}/midtrans-status`, {
+            method: 'POST',
+        });
+        if (res?.data) {
+            return {
+                ok: true,
+                paid: Boolean(res.data.paid),
+                transactionStatus: res.data.transactionStatus || 'pending',
+                order: res.data.order || null,
+                message: res.message || '',
+                source: 'api',
+            };
+        }
+    } catch (err) {
+        return { ok: false, paid: false, source: 'api', message: err.message };
+    }
+    return { ok: false, paid: false, source: 'local', message: 'Gagal memeriksa status transaksi.' };
+}
+
+export function loadMidtransSnapScript(snapJsUrl, clientKey) {
+    return new Promise((resolve, reject) => {
+        if (typeof window === 'undefined') {
+            reject(new Error('Browser window tidak tersedia.'));
+            return;
+        }
+        if (window.snap && typeof window.snap.pay === 'function') {
+            resolve(window.snap);
+            return;
+        }
+        const existing = document.getElementById('midtrans-snap-script');
+        if (existing) {
+            existing.remove();
+        }
+        const script = document.createElement('script');
+        script.id = 'midtrans-snap-script';
+        script.src = snapJsUrl || 'https://app.sandbox.midtrans.com/snap/snap.js';
+        if (clientKey) {
+            script.setAttribute('data-client-key', clientKey);
+        }
+        script.async = true;
+        const timerId = window.setTimeout(() => {
+            reject(new Error('Waktu memuat jendela Midtrans Snap habis. Periksa koneksi internet Anda lalu coba cek/bayar ulang.'));
+        }, 12000);
+        script.onload = () => {
+            window.clearTimeout(timerId);
+            if (window.snap && typeof window.snap.pay === 'function') {
+                resolve(window.snap);
+            } else {
+                reject(new Error('Midtrans Snap gagal diinisialisasi.'));
+            }
+        };
+        script.onerror = () => {
+            window.clearTimeout(timerId);
+            reject(new Error('Gagal memuat skrip Midtrans Snap.js.'));
+        };
+        document.body.appendChild(script);
+    });
+}
+
 export async function createCheckoutOrderApi(payload) {
     if (!hasAuthToken()) {
         return { ok: false, source: 'local', message: 'Anda sedang dalam mode pratinjau lokal.' };
@@ -544,13 +858,14 @@ export async function createCheckoutOrderApi(payload) {
     return { ok: false, source: 'local' };
 }
 
-export async function payOrderApi(orderNumber) {
+export async function payOrderApi(orderNumber, paymentMeta = null) {
     if (!hasAuthToken()) {
         return { ok: false, source: 'local' };
     }
     try {
         const res = await requestJson(`/orders/${encodeURIComponent(orderNumber)}/pay`, {
             method: 'POST',
+            body: paymentMeta ? JSON.stringify(paymentMeta) : undefined,
         });
         if (res?.data) {
             return { ok: true, data: res.data, source: 'api' };
@@ -826,6 +1141,14 @@ export async function fetchAdminDashboardApi() {
                 experts: verRes?.data?.experts || [],
                 disputes: trxRes?.data?.disputes || [],
                 payouts: trxRes?.data?.payouts || [],
+                escrowOrders: trxRes?.data?.escrowOrders || [],
+                escrowSummary: trxRes?.data?.escrowSummary || {
+                    paidHeldTotal: 0,
+                    paidHeldCount: 0,
+                    pendingPayoutTotal: 0,
+                    pendingPayoutCount: 0,
+                    processedPayoutTotal: 0,
+                },
                 products: prodRes?.data || null,
                 categories: catRes?.data || [],
                 petTypes: petRes?.data || [],

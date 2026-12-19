@@ -1,6 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { formatRupiah } from '../data/animoraData';
 import {
+    checkMidtransStatusApi,
+    createMidtransTokenApi,
+    hasAuthToken,
+    loadMidtransSnapScript,
+    payOrderApi,
+} from '../services/api';
+import {
     BagIcon,
     CameraIcon,
     ChatIcon,
@@ -9,6 +16,7 @@ import {
     HeartIcon,
     HistoryIcon,
     MedicalCrossIcon,
+    UserIcon,
 } from './Icons';
 import { ProductVisual } from './ProductVisuals';
 
@@ -43,10 +51,18 @@ function formatDisplayDate(value) {
 }
 
 export default function UserOrdersPage({
+    currentUser = null,
     orders,
     aiHistory,
     allProducts,
     wishlistIds,
+    savedAddresses = [],
+    preferredShipping = 'reguler',
+    initialTab = 'orders',
+    onSaveAddress,
+    onDeleteAddress,
+    onSetDefaultAddress,
+    onChangePreferredShipping,
     onPayOrder,
     onCompleteStoreOrder,
     onSubmitDispute,
@@ -55,13 +71,115 @@ export default function UserOrdersPage({
     onOpenProduct,
     onOpenAiScan,
     onConsultScanWithExpert,
+    onOrderUpdated,
+    onNotifyToast,
     onNavigatePath,
 }) {
-    const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'ai-history' | 'wishlist'
+    const [activeTab, setActiveTab] = useState(initialTab); // 'orders' | 'ai-history' | 'wishlist' | 'profile'
     const [statusFilter, setStatusFilter] = useState('semua');
     const [disputeTarget, setDisputeTarget] = useState(null);
     const [disputeReason, setDisputeReason] = useState('');
     const [actionNotice, setActionNotice] = useState('');
+
+    // Profile Address Editor states
+    const [editingAddressId, setEditingAddressId] = useState(null);
+    const [addressFormOpen, setAddressFormOpen] = useState(savedAddresses.length === 0);
+    const [addressForm, setAddressForm] = useState({
+        recipient_name: currentUser?.name || '',
+        phone: currentUser?.phone || '',
+        address_line_1: '',
+        address_line_2: '',
+        city: currentUser?.city || 'Bandung',
+        province: 'Jawa Barat',
+        postal_code: '40115',
+        is_default: true,
+    });
+    const [isSavingAddress, setIsSavingAddress] = useState(false);
+
+    React.useEffect(() => {
+        if (initialTab) {
+            setActiveTab(initialTab);
+        }
+    }, [initialTab]);
+
+    React.useEffect(() => {
+        if (savedAddresses.length === 0 && !editingAddressId) {
+            setAddressFormOpen(true);
+        }
+    }, [savedAddresses.length, editingAddressId]);
+
+    const openNewAddressForm = () => {
+        setEditingAddressId(null);
+        setAddressForm({
+            recipient_name: currentUser?.name || '',
+            phone: currentUser?.phone || '081234567890',
+            address_line_1: '',
+            address_line_2: '',
+            city: currentUser?.city || 'Bandung',
+            province: 'Jawa Barat',
+            postal_code: '40115',
+            is_default: savedAddresses.length === 0,
+        });
+        setAddressFormOpen(true);
+    };
+
+    const openEditAddressForm = (addr) => {
+        setEditingAddressId(addr.id);
+        setAddressForm({
+            recipient_name: addr.recipient_name || '',
+            phone: addr.phone || '',
+            address_line_1: addr.address_line_1 || '',
+            address_line_2: addr.address_line_2 || '',
+            city: addr.city || '',
+            province: addr.province || '',
+            postal_code: addr.postal_code || '',
+            is_default: Boolean(addr.is_default),
+        });
+        setAddressFormOpen(true);
+    };
+
+    const handleSubmitAddress = async (e) => {
+        e.preventDefault();
+        if (
+            !addressForm.recipient_name.trim() ||
+            !addressForm.phone.trim() ||
+            !addressForm.address_line_1.trim() ||
+            !addressForm.city.trim() ||
+            !addressForm.province.trim() ||
+            !addressForm.postal_code.trim()
+        ) {
+            setActionNotice('Mohon lengkapi nama penerima, nomor HP, alamat, kota, provinsi, dan kode pos.');
+            return;
+        }
+        setIsSavingAddress(true);
+        const res = await onSaveAddress?.(editingAddressId, {
+            ...addressForm,
+            recipient_name: addressForm.recipient_name.trim(),
+            phone: addressForm.phone.trim(),
+            address_line_1: addressForm.address_line_1.trim(),
+            address_line_2: addressForm.address_line_2.trim() || null,
+            city: addressForm.city.trim(),
+            province: addressForm.province.trim(),
+            postal_code: addressForm.postal_code.trim(),
+        });
+        setIsSavingAddress(false);
+        if (res && res.ok === false && res.message) {
+            setActionNotice(res.message);
+            return;
+        }
+        setAddressFormOpen(false);
+        setEditingAddressId(null);
+        setActionNotice('');
+        if (onNotifyToast) {
+            onNotifyToast({
+                title: 'Alamat pengiriman tersimpan',
+                subtitle: 'Checkout berikutnya otomatis memakai alamat ini.',
+                icon: 'check',
+            });
+        } else {
+            setActionNotice('Alamat pengiriman tersimpan di profil. Checkout berikutnya akan terisi otomatis.');
+        }
+    };
 
     const wishlistProducts = useMemo(() => {
         return allProducts.filter((p) => wishlistIds.includes(p.id));
@@ -90,9 +208,12 @@ export default function UserOrdersPage({
                 amount: disputeTarget.storeOrder.items.reduce((s, it) => s + it.price * it.qty, 0),
             });
         }
-        setActionNotice(
-            `Laporan kendala untuk paket ${disputeTarget.storeOrder.invoiceCode} telah dikirim ke tim Admin.`
-        );
+        const msg = `Laporan kendala untuk paket ${disputeTarget.storeOrder.invoiceCode} telah dikirim ke tim Admin.`;
+        if (onNotifyToast) {
+            onNotifyToast({ title: 'Laporan komplain terkirim', subtitle: msg, icon: 'check' });
+        } else {
+            setActionNotice(msg);
+        }
         setDisputeReason('');
         setDisputeTarget(null);
     };
@@ -113,11 +234,12 @@ export default function UserOrdersPage({
                     </p>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5 sm:w-auto sm:gap-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
                     {[
                         { label: 'Pesanan', value: orders.length, tab: 'orders' },
                         { label: 'Hasil AI', value: aiHistory.length, tab: 'ai-history' },
                         { label: 'Wishlist', value: wishlistProducts.length, tab: 'wishlist' },
+                        { label: 'Alamat', value: savedAddresses.length, tab: 'profile' },
                     ].map((box) => (
                         <button
                             key={box.tab}
@@ -147,6 +269,7 @@ export default function UserOrdersPage({
                 <div role="tablist" aria-label="Kategori aktivitas akun" className="flex flex-wrap gap-2">
                     {[
                         { id: 'orders', label: 'Riwayat Pesanan', icon: BagIcon },
+                        { id: 'profile', label: 'Profil & Alamat', icon: UserIcon },
                         { id: 'ai-history', label: 'Riwayat Mora AI', icon: HistoryIcon },
                         { id: 'wishlist', label: 'Wishlist Saya', icon: HeartIcon },
                     ].map((tab) => {
@@ -256,7 +379,7 @@ export default function UserOrdersPage({
                                             </p>
                                         </div>
 
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
                                             <div className="text-right">
                                                 <p className="text-[11px] text-[#595959]">Total Checkout</p>
                                                 <p className="text-[16px] font-bold text-[#111111] tabular-nums">
@@ -264,18 +387,79 @@ export default function UserOrdersPage({
                                                 </p>
                                             </div>
                                             {order.paymentStatus !== 'paid' && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        onPayOrder(order.orderNumber);
-                                                        setActionNotice(
-                                                            `Pembayaran untuk ${order.orderNumber} berhasil dikonfirmasi.`
-                                                        );
-                                                    }}
-                                                    className="min-h-[38px] rounded-full bg-[#111111] px-4 text-[12px] font-semibold text-white hover:bg-[#2B2B2B]"
-                                                >
-                                                    Bayar Sekarang
-                                                </button>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            const res = await checkMidtransStatusApi(order.orderNumber);
+                                                            if (res.paid && res.order) {
+                                                                onOrderUpdated?.(res.order);
+                                                            }
+                                                            onNotifyToast?.({
+                                                                title: res.paid ? 'Pembayaran Lunas' : 'Status Pembayaran',
+                                                                subtitle:
+                                                                    res.message ||
+                                                                    `Status Midtrans: ${res.transactionStatus || 'pending'}`,
+                                                                icon: res.paid ? 'check' : 'user',
+                                                            });
+                                                        }}
+                                                        className="min-h-[36px] rounded-full border border-[#E5E5E5] bg-white px-3.5 text-[11.5px] font-semibold text-[#111111] hover:border-[#111111]"
+                                                    >
+                                                        Cek Status
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            if (hasAuthToken()) {
+                                                                const snapRes = await createMidtransTokenApi(order.orderNumber);
+                                                                if (snapRes.configured && snapRes.ok && snapRes.data?.snapToken) {
+                                                                    try {
+                                                                        const snap = await loadMidtransSnapScript(
+                                                                            snapRes.data.snapJsUrl,
+                                                                            snapRes.data.clientKey
+                                                                        );
+                                                                        snap.pay(snapRes.data.snapToken, {
+                                                                            onSuccess: async (result) => {
+                                                                                const settled = await payOrderApi(order.orderNumber, {
+                                                                                    payment_reference:
+                                                                                        result?.transaction_id ||
+                                                                                        `MID-${order.orderNumber}`,
+                                                                                    gateway_payload: result || {},
+                                                                                });
+                                                                                if (settled.ok && settled.data) {
+                                                                                    onOrderUpdated?.(settled.data);
+                                                                                }
+                                                                                onNotifyToast?.({
+                                                                                    title: 'Pembayaran Berhasil',
+                                                                                    subtitle: `Pembayaran untuk ${order.orderNumber} berhasil dikonfirmasi.`,
+                                                                                    icon: 'check',
+                                                                                });
+                                                                            },
+                                                                        });
+                                                                        return;
+                                                                    } catch {
+                                                                        // Fallback to manual settle below
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            onPayOrder(order.orderNumber);
+                                                            const msg = `Pembayaran untuk ${order.orderNumber} berhasil dikonfirmasi.`;
+                                                            if (onNotifyToast) {
+                                                                onNotifyToast({
+                                                                    title: 'Pembayaran Dikonfirmasi',
+                                                                    subtitle: msg,
+                                                                    icon: 'check',
+                                                                });
+                                                            } else {
+                                                                setActionNotice(msg);
+                                                            }
+                                                        }}
+                                                        className="min-h-[38px] rounded-full bg-[#111111] px-4 text-[12px] font-semibold text-white hover:bg-[#2B2B2B]"
+                                                    >
+                                                        Bayar Sekarang
+                                                    </button>
+                                                </div>
                                             )}
                                         </div>
                                     </div>
@@ -351,9 +535,16 @@ export default function UserOrdersPage({
                                                                 type="button"
                                                                 onClick={() => {
                                                                     onCompleteStoreOrder(order.orderNumber, so.id);
-                                                                    setActionNotice(
-                                                                        `Pesanan ${so.invoiceCode} dari ${so.storeName} ditandai selesai.`
-                                                                    );
+                                                                    const msg = `Pesanan ${so.invoiceCode} dari ${so.storeName} ditandai selesai.`;
+                                                                    if (onNotifyToast) {
+                                                                        onNotifyToast({
+                                                                            title: 'Pesanan Selesai',
+                                                                            subtitle: msg,
+                                                                            icon: 'check',
+                                                                        });
+                                                                    } else {
+                                                                        setActionNotice(msg);
+                                                                    }
                                                                 }}
                                                                 className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#111111] px-3.5 text-[11.5px] font-semibold text-white hover:bg-[#2B2B2B]"
                                                             >
@@ -545,6 +736,317 @@ export default function UserOrdersPage({
                             ))}
                         </div>
                     )}
+                </section>
+            )}
+
+            {/* Tab 4: Profil & Alamat Pengiriman */}
+            {activeTab === 'profile' && (
+                <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+                    <div className="space-y-4 lg:col-span-5">
+                        <div className="rounded-2xl border border-[#E5E5E5] bg-white p-5">
+                            <p className="text-[11.5px] font-semibold uppercase tracking-wider text-[#595959]">
+                                Informasi Akun
+                            </p>
+                            <p className="mt-2 text-[17px] font-bold text-[#111111]">
+                                {currentUser?.name || 'Pengguna Animora'}
+                            </p>
+                            <p className="mt-0.5 text-[13px] text-[#595959]">
+                                {currentUser?.email || 'Silakan login untuk menyinkronkan alamat.'}
+                            </p>
+                            {currentUser?.roleLabel && (
+                                <span className="mt-3 inline-flex rounded-full bg-[#F5F5F5] px-3 py-1 text-[11.5px] font-semibold text-[#111111]">
+                                    {currentUser.roleLabel}
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="rounded-2xl border border-[#E5E5E5] bg-white p-5">
+                            <h2 className="text-[14px] font-semibold text-[#111111]">
+                                Layanan Pengiriman Bawaan
+                            </h2>
+                            <p className="mt-1 text-[12px] text-[#595959]">
+                                Pilihan ini otomatis dipilih saat Anda melakukan checkout agar transaksi lebih cepat.
+                            </p>
+                            <div className="mt-3 space-y-2">
+                                {[
+                                    { id: 'reguler', label: 'Reguler (Gratis · 2-3 hari)' },
+                                    { id: 'ekspres', label: 'Ekspres Besok Sampai (Rp 18.000)' },
+                                    { id: 'instan', label: 'Kurir Instan Kota (Rp 28.000)' },
+                                ].map((opt) => {
+                                    const active = preferredShipping === opt.id;
+                                    return (
+                                        <button
+                                            key={opt.id}
+                                            type="button"
+                                            onClick={() => {
+                                                onChangePreferredShipping?.(opt.id);
+                                                if (onNotifyToast) {
+                                                    onNotifyToast({
+                                                        title: 'Pengiriman bawaan diperbarui',
+                                                        subtitle: opt.label,
+                                                        icon: 'check',
+                                                    });
+                                                } else {
+                                                    setActionNotice(`Pengiriman bawaan diatur ke ${opt.label}.`);
+                                                }
+                                            }}
+                                            className={`flex min-h-[42px] w-full items-center justify-between rounded-xl border px-3.5 text-left text-[12.5px] transition-colors ${
+                                                active
+                                                    ? 'border-[#111111] bg-[#111111] font-semibold text-white'
+                                                    : 'border-[#E5E5E5] bg-white font-medium text-[#111111] hover:border-[#111111]'
+                                            }`}
+                                        >
+                                            <span>{opt.label}</span>
+                                            {active && <CheckIcon className="h-3.5 w-3.5" />}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="space-y-4 lg:col-span-7">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-[16px] font-bold text-[#111111]">
+                                    Daftar Alamat Pengiriman
+                                </h2>
+                                <p className="text-[12.5px] text-[#595959]">
+                                    Simpan alamat utama di sini agar halaman checkout otomatis terisi setiap transaksi.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={openNewAddressForm}
+                                className="min-h-[38px] rounded-full bg-[#111111] px-4 text-[12px] font-semibold text-white hover:bg-[#2B2B2B]"
+                            >
+                                + Tambah Alamat
+                            </button>
+                        </div>
+
+                        {savedAddresses.length > 0 && (
+                            <div className="space-y-3">
+                                {savedAddresses.map((addr) => (
+                                    <div
+                                        key={addr.id}
+                                        className={`rounded-2xl border p-4 transition-colors ${
+                                            addr.is_default
+                                                ? 'border-[#111111] bg-[#FAFAFA]'
+                                                : 'border-[#E5E5E5] bg-white'
+                                        }`}
+                                    >
+                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <p className="text-[14px] font-semibold text-[#111111]">
+                                                        {addr.recipient_name}
+                                                    </p>
+                                                    {addr.is_default && (
+                                                        <span className="rounded-full bg-[#111111] px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                                                            Alamat Utama
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="mt-0.5 text-[12.5px] font-medium text-[#595959]">
+                                                    {addr.phone}
+                                                </p>
+                                                <p className="mt-1.5 text-[13px] text-[#111111]">
+                                                    {addr.address_line_1}
+                                                    {addr.address_line_2 ? `, ${addr.address_line_2}` : ''}
+                                                </p>
+                                                <p className="text-[12.5px] text-[#595959]">
+                                                    {addr.city}, {addr.province} {addr.postal_code}
+                                                </p>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {!addr.is_default && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onSetDefaultAddress?.(addr)}
+                                                        className="min-h-[34px] rounded-full border border-[#E5E5E5] bg-white px-3 text-[11.5px] font-medium text-[#111111] hover:border-[#111111]"
+                                                    >
+                                                        Jadikan Utama
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openEditAddressForm(addr)}
+                                                    className="min-h-[34px] rounded-full border border-[#E5E5E5] bg-white px-3 text-[11.5px] font-medium text-[#111111] hover:border-[#111111]"
+                                                >
+                                                    Ubah
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onDeleteAddress?.(addr.id)}
+                                                    className="min-h-[34px] rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 text-[11.5px] font-medium text-[#991B1B] hover:bg-[#FEE2E2]"
+                                                >
+                                                    Hapus
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {addressFormOpen && (
+                            <form
+                                onSubmit={handleSubmitAddress}
+                                className="space-y-3.5 rounded-2xl border border-[#E5E5E5] bg-white p-5"
+                            >
+                                <div className="flex items-center justify-between">
+                                    <h3 className="text-[14.5px] font-bold text-[#111111]">
+                                        {editingAddressId ? 'Edit Alamat Pengiriman' : 'Tambah Alamat Pengiriman'}
+                                    </h3>
+                                    {savedAddresses.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setAddressFormOpen(false);
+                                                setEditingAddressId(null);
+                                            }}
+                                            className="text-[12px] font-medium text-[#595959] hover:text-[#111111]"
+                                        >
+                                            Batal
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label htmlFor="prof-rec-name" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                            Nama Penerima
+                                        </label>
+                                        <input
+                                            id="prof-rec-name"
+                                            type="text"
+                                            value={addressForm.recipient_name}
+                                            onChange={(e) =>
+                                                setAddressForm((p) => ({ ...p, recipient_name: e.target.value }))
+                                            }
+                                            placeholder="Nama lengkap penerima"
+                                            className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="prof-rec-phone" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                            Nomor Telepon / WhatsApp
+                                        </label>
+                                        <input
+                                            id="prof-rec-phone"
+                                            type="tel"
+                                            value={addressForm.phone}
+                                            onChange={(e) =>
+                                                setAddressForm((p) => ({ ...p, phone: e.target.value }))
+                                            }
+                                            placeholder="081234567890"
+                                            className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label htmlFor="prof-addr-1" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                        Alamat Lengkap
+                                    </label>
+                                    <input
+                                        id="prof-addr-1"
+                                        type="text"
+                                        value={addressForm.address_line_1}
+                                        onChange={(e) =>
+                                            setAddressForm((p) => ({ ...p, address_line_1: e.target.value }))
+                                        }
+                                        placeholder="Nama jalan, nomor rumah, RT/RW, kecamatan"
+                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label htmlFor="prof-addr-2" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                        Patokan / Detail Tambahan (Opsional)
+                                    </label>
+                                    <input
+                                        id="prof-addr-2"
+                                        type="text"
+                                        value={addressForm.address_line_2}
+                                        onChange={(e) =>
+                                            setAddressForm((p) => ({ ...p, address_line_2: e.target.value }))
+                                        }
+                                        placeholder="Blok, gedung, atau ciri rumah"
+                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                    <div>
+                                        <label htmlFor="prof-city" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                            Kota / Kabupaten
+                                        </label>
+                                        <input
+                                            id="prof-city"
+                                            type="text"
+                                            value={addressForm.city}
+                                            onChange={(e) =>
+                                                setAddressForm((p) => ({ ...p, city: e.target.value }))
+                                            }
+                                            placeholder="Kota"
+                                            className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="prof-prov" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                            Provinsi
+                                        </label>
+                                        <input
+                                            id="prof-prov"
+                                            type="text"
+                                            value={addressForm.province}
+                                            onChange={(e) =>
+                                                setAddressForm((p) => ({ ...p, province: e.target.value }))
+                                            }
+                                            placeholder="Provinsi"
+                                            className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="prof-zip" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                            Kode Pos
+                                        </label>
+                                        <input
+                                            id="prof-zip"
+                                            type="text"
+                                            value={addressForm.postal_code}
+                                            onChange={(e) =>
+                                                setAddressForm((p) => ({ ...p, postal_code: e.target.value }))
+                                            }
+                                            placeholder="40115"
+                                            className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                        />
+                                    </div>
+                                </div>
+
+                                <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-[#595959]">
+                                    <input
+                                        type="checkbox"
+                                        checked={addressForm.is_default}
+                                        onChange={(e) =>
+                                            setAddressForm((p) => ({ ...p, is_default: e.target.checked }))
+                                        }
+                                        className="h-4 w-4 rounded accent-[#111111]"
+                                    />
+                                    <span>Jadikan sebagai alamat pengiriman utama</span>
+                                </label>
+
+                                <button
+                                    type="submit"
+                                    disabled={isSavingAddress}
+                                    className="min-h-[42px] rounded-xl bg-[#111111] px-5 text-[13px] font-semibold text-white hover:bg-[#2B2B2B] disabled:opacity-60"
+                                >
+                                    {isSavingAddress ? 'Menyimpan...' : 'Simpan Alamat'}
+                                </button>
+                            </form>
+                        )}
+                    </div>
                 </section>
             )}
 

@@ -3,8 +3,10 @@ import { formatRupiah } from '../data/animoraData';
 import {
     createSellerProductApi,
     fetchCatalogFilters,
+    fetchNotificationsApi,
     fetchSellerDashboardApi,
     hasAuthToken,
+    markNotificationReadApi,
     processSellerOrderApi,
     shipSellerOrderApi,
     updateSellerStoreApi,
@@ -37,189 +39,28 @@ import {
 } from './Icons';
 import { ProductVisual } from './ProductVisuals';
 
-const ACTIVITY_30_DAYS = [
-    { label: 'Des 1', dateLabel: 'Des 1, 2026', completed: 16, incoming: 11 },
-    { label: 'Des 3', dateLabel: 'Des 3, 2026', completed: 8, incoming: 13 },
-    { label: 'Des 5', dateLabel: 'Des 5, 2026', completed: 22, incoming: 15 },
-    { label: 'Des 7', dateLabel: 'Des 7, 2026', completed: 12, incoming: 10 },
-    { label: 'Des 9', dateLabel: 'Des 9, 2026', completed: 24, incoming: 16 },
-    { label: 'Des 10', dateLabel: 'Des 10, 2026', completed: 18, incoming: 12 },
-    { label: 'Des 12', dateLabel: 'Des 12, 2026', completed: 14, incoming: 10 },
-    { label: 'Des 13', dateLabel: 'Des 13, 2026', completed: 25, incoming: 17 },
-    { label: 'Des 15', dateLabel: 'Des 15, 2026', completed: 28, incoming: 18 },
-    { label: 'Des 17', dateLabel: 'Des 17, 2026', completed: 20, incoming: 14 },
-    { label: 'Des 19', dateLabel: 'Des 19, 2026', completed: 11, incoming: 12 },
-    { label: 'Des 20', dateLabel: 'Des 20, 2026', completed: 26, incoming: 16 },
-    { label: 'Des 22', dateLabel: 'Des 22, 2026', completed: 17, incoming: 13 },
-    { label: 'Des 24', dateLabel: 'Des 24, 2026', completed: 25, incoming: 14 },
-    { label: 'Des 25', dateLabel: 'Des 25, 2026', completed: 23, incoming: 12 },
-    { label: 'Des 27', dateLabel: 'Des 27, 2026', completed: 14, incoming: 11 },
-    { label: 'Des 29', dateLabel: 'Des 29, 2026', completed: 29, incoming: 15 },
-    { label: 'Des 31', dateLabel: 'Des 31, 2026', completed: 13, incoming: 16 },
-];
-
-const ACTIVITY_7_DAYS = [
-    { label: 'Sen', dateLabel: 'Sen, 14 Des', completed: 18, incoming: 14 },
-    { label: 'Sel', dateLabel: 'Sel, 15 Des', completed: 28, incoming: 18 },
-    { label: 'Rab', dateLabel: 'Rab, 16 Des', completed: 21, incoming: 15 },
-    { label: 'Kam', dateLabel: 'Kam, 17 Des', completed: 24, incoming: 19 },
-    { label: 'Jum', dateLabel: 'Jum, 18 Des', completed: 26, incoming: 17 },
-    { label: 'Sab', dateLabel: 'Sab, 19 Des', completed: 31, incoming: 21 },
-    { label: 'Min', dateLabel: 'Min, 20 Des', completed: 23, incoming: 16 },
-];
-
-const INITIAL_ORDERS = [
-    {
-        id: 'ORD-2401',
-        buyerName: 'Rina Kusuma',
-        initials: 'RK',
-        petType: 'Kucing',
-        productName: 'NutriCare Indoor Kucing 2kg',
-        qty: 2,
-        total: 490000,
-        status: 'Baru',
-        date: 'Des 15, 14:20',
-        dueDay: 'Des 16',
-        dueWeekDay: 'Rab',
-        tracking: '',
-    },
-    {
-        id: 'ORD-2402',
-        buyerName: 'Dimas Pratama',
-        initials: 'DP',
-        petType: 'Anjing',
-        productName: 'Kasur Linen Bulat Minimalis',
-        qty: 1,
-        total: 399000,
-        status: 'Dikemas',
-        date: 'Des 15, 11:05',
-        dueDay: 'Des 17',
-        dueWeekDay: 'Kam',
-        tracking: '',
-    },
-    {
-        id: 'ORD-2403',
-        buyerName: 'Tari Ayu',
-        initials: 'TA',
-        petType: 'Burung',
-        productName: 'Mix Seed Kicau 800g',
-        qty: 3,
-        total: 255000,
-        status: 'Baru',
-        date: 'Des 14, 17:45',
-        dueDay: 'Des 18',
-        dueWeekDay: 'Jum',
-        tracking: '',
-    },
-    {
-        id: 'ORD-2398',
-        buyerName: 'Salsa Wijaya',
-        initials: 'SW',
-        petType: 'Kucing',
-        productName: 'Sisir Grooming Kayu Bulu Halus',
-        qty: 1,
-        total: 110000,
-        status: 'Dikirim',
-        date: 'Des 13',
-        dueDay: 'Des 19',
-        dueWeekDay: 'Sab',
-        tracking: 'JNE-88341209',
-    },
-    {
-        id: 'ORD-2395',
-        buyerName: 'Bima Saputra',
-        initials: 'BS',
-        petType: 'Anjing',
-        productName: 'ProDigest Pakan Anjing Sensitif 3kg',
-        qty: 1,
-        total: 315000,
-        status: 'Selesai',
-        date: 'Des 11',
-        dueDay: 'Des 12',
-        dueWeekDay: 'Kam',
-        tracking: 'SICEPAT-441022',
-    },
-    {
-        id: 'ORD-2391',
-        buyerName: 'Andi Nugroho',
-        initials: 'AN',
-        petType: 'Anjing',
-        productName: 'Kalung Kulit Anjing Sage',
-        qty: 2,
-        total: 290000,
-        status: 'Selesai',
-        date: 'Des 09',
-        dueDay: 'Des 10',
-        dueWeekDay: 'Sel',
-        tracking: 'ANTERAJA-112948',
-    },
-];
-
-const INITIAL_TIMELINES = [
-    {
-        id: 'tl-1',
-        category: 'Batch Pakan Kucing',
-        meta: '12 pesanan',
-        progress: 68,
-        taskLabel: 'Kirim paket batch pagi',
-        dateRange: 'Des 1 - Des 14',
-        startPct: 2,
-        widthPct: 38,
-        avatars: ['RK', 'SW'],
-    },
-    {
-        id: 'tl-2',
-        category: 'Perlengkapan Kandang',
-        meta: '8 pesanan',
-        progress: 45,
-        taskLabel: 'Packing kandang lipat',
-        dateRange: 'Des 8 - Des 24',
-        startPct: 26,
-        widthPct: 44,
-        avatars: ['DP'],
-    },
-    {
-        id: 'tl-3',
-        category: 'Restock Pasir & Snack',
-        meta: '6 SKU',
-        progress: 20,
-        taskLabel: 'Penerimaan gudang',
-        dateRange: 'Des 12 - Des 20',
-        startPct: 38,
-        widthPct: 28,
-        avatars: ['TA'],
-    },
-    {
-        id: 'tl-4',
-        category: 'Promo Akhir Tahun',
-        meta: '10 produk',
-        progress: 60,
-        taskLabel: 'Pengiriman paket bundling',
-        dateRange: 'Des 20 - Des 31',
-        startPct: 62,
-        widthPct: 35,
-        avatars: ['BS', 'AN'],
-    },
-];
-
-const RECENT_ACTIVITIES = [
-    {
-        id: 'act-1',
-        initials: 'SW',
-        actor: 'Salsa Wijaya',
-        action: 'menerima pengiriman Sisir Grooming Kayu',
-        context: 'Pesanan ORD-2398 berstatus Dikirim',
-        timeAgo: '2 jam lalu',
-    },
-    {
-        id: 'act-2',
-        initials: 'RK',
-        actor: 'Rina Kusuma',
-        action: 'membuat pesanan baru NutriCare Indoor 2kg',
-        context: 'Menunggu pengemasan toko',
-        timeAgo: '4 jam lalu',
-    },
-];
+function buildActivitySeries(ordersList, daysCount = 7) {
+    const dayLabels = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    const now = new Date();
+    const series = [];
+    for (let i = daysCount - 1; i >= 0; i -= 1) {
+        const d = new Date(now);
+        d.setDate(now.getDate() - i);
+        const key = d.toISOString().slice(0, 10);
+        const matching = ordersList.filter((o) => o.createdDateIso === key);
+        const completed = matching.filter((o) => o.status === 'Selesai').length;
+        const incoming = matching.length;
+        const shortMonth = d.toLocaleDateString('id-ID', { month: 'short' });
+        const dayNum = d.getDate();
+        series.push({
+            label: daysCount === 7 ? dayLabels[d.getDay()] : `${dayNum} ${shortMonth}`,
+            dateLabel: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
+            completed,
+            incoming,
+        });
+    }
+    return series;
+}
 
 function KpiBarcodeStrip({ ratio = 0.72 }) {
     const totalBars = 15;
@@ -477,14 +318,20 @@ function mapStoreOrderToUi(so) {
         .toUpperCase();
 
     let formattedDate = 'Hari ini';
+    let dueDay = 'Hari ini';
+    let dueWeekDay = '-';
+    let createdDateIso = new Date().toISOString().slice(0, 10);
     if (so?.createdAt) {
         const parsed = new Date(so.createdAt);
         if (!Number.isNaN(parsed.getTime())) {
+            createdDateIso = parsed.toISOString().slice(0, 10);
             formattedDate = parsed.toLocaleDateString('id-ID', {
                 day: 'numeric',
                 month: 'short',
                 year: 'numeric',
             });
+            dueDay = parsed.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+            dueWeekDay = parsed.toLocaleDateString('id-ID', { weekday: 'short' });
         }
     }
 
@@ -501,6 +348,9 @@ function mapStoreOrderToUi(so) {
         petType: firstItem?.petType || 'Hewan Peliharaan',
         total: Number(so?.subtotal || 0) + Number(so?.shippingCost || 0),
         date: formattedDate,
+        dueDay,
+        dueWeekDay,
+        createdDateIso,
         status: BACKEND_STATUS_TO_UI[so?.status] || 'Baru',
         tracking: so?.trackingNumber || '',
         courierName: so?.courierName || 'JNE Reguler',
@@ -530,14 +380,23 @@ export default function SellerDashboardPage({
     const [searchQuery, setSearchQuery] = useState('');
     const [dateRangePreset, setDateRangePreset] = useState('Des 1 - Des 31, 2026');
     const [activityPeriod, setActivityPeriod] = useState('30d'); // '30d' | '7d'
-    const [orders, setOrders] = useState(INITIAL_ORDERS);
+    const [orders, setOrders] = useState([]);
     const [orderStatusFilter, setOrderStatusFilter] = useState('Semua');
     const [orderActionNotice, setOrderActionNotice] = useState('');
+    const [dashboardError, setDashboardError] = useState('');
     const [apiStoreProducts, setApiStoreProducts] = useState(null);
     const [resolvedFilters, setResolvedFilters] = useState(catalogFilters);
-    const [timelines, setTimelines] = useState(INITIAL_TIMELINES);
+    const [timelines, setTimelines] = useState([]);
     const [timelineOffset, setTimelineOffset] = useState(0);
     const [notifOpen, setNotifOpen] = useState(false);
+    const [storeNotifications, setStoreNotifications] = useState([]);
+    const [storeMetrics, setStoreMetrics] = useState({
+        paidRevenue: 0,
+        escrowHeldAmount: 0,
+        pendingPayoutAmount: 0,
+        disbursedPayoutAmount: 0,
+    });
+    const [storePayouts, setStorePayouts] = useState([]);
 
     const searchInputRef = useRef(null);
 
@@ -556,6 +415,7 @@ export default function SellerDashboardPage({
     });
     const [activeSettingKey, setActiveSettingKey] = useState('profile');
     const [settingsNotice, setSettingsNotice] = useState('');
+    const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
     const [storePrefs, setStorePrefs] = useState({
         twoFactor: true,
         notifNewOrder: true,
@@ -567,8 +427,9 @@ export default function SellerDashboardPage({
         sameDayCutoff: '15:00 WIB',
         couriers: ['JNE Reguler', 'SiCepat', 'Anteraja'],
         bankName: 'BCA',
-        bankAccount: '4829104821',
-        payoutCycle: 'Mingguan (Setiap Senin)',
+        bankAccount: '',
+        bankHolder: currentUser?.name || '',
+        payoutCycle: 'Otomatis Saat Pesanan Selesai',
     });
     const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
     const [helpTicketText, setHelpTicketText] = useState('');
@@ -599,53 +460,95 @@ export default function SellerDashboardPage({
         }
     }, [catalogFilters]);
 
-    useEffect(() => {
-        let active = true;
-        if (!hasAuthToken()) return undefined;
-
-        Promise.all([
+    const loadSellerWorkspace = async (isCancelled = () => false) => {
+        if (!hasAuthToken()) return;
+        setDashboardError('');
+        const [dashRes, filterRes, notifRes] = await Promise.all([
             fetchSellerDashboardApi(),
             catalogFilters?.categories?.length ? Promise.resolve({ data: catalogFilters }) : fetchCatalogFilters(),
-        ]).then(([dashRes, filterRes]) => {
-            if (!active) return;
-            if (filterRes?.data) {
-                setResolvedFilters(filterRes.data);
+            fetchNotificationsApi(),
+        ]);
+        if (isCancelled()) return;
+        if (filterRes?.data) {
+            setResolvedFilters(filterRes.data);
+        }
+        if (notifRes?.source === 'api' && Array.isArray(notifRes.data)) {
+            setStoreNotifications(notifRes.data);
+        }
+        if (!dashRes.ok) {
+            setDashboardError('Gagal memuat data toko dari server. Klik Muat Ulang untuk menyegarkan.');
+            return;
+        }
+        if (dashRes.data) {
+            const { store, products, orders: apiOrders, metrics, payouts } = dashRes.data;
+            if (store) {
+                setStoreProfile((prev) => ({
+                    ...prev,
+                    name: store.name || prev.name,
+                    city: store.city || prev.city,
+                    licenseNumber: store.licenseNumber || prev.licenseNumber,
+                    vetSupervisor: store.vetSupervisor || prev.vetSupervisor,
+                }));
+                setStorePrefs((prev) => ({
+                    ...prev,
+                    bankName: store.bankName || prev.bankName,
+                    bankAccount: store.bankAccount || '',
+                    bankHolder: store.bankHolder || store.name || prev.bankHolder,
+                }));
+                if (store.verificationStatus) {
+                    setApiVerificationStatus(store.verificationStatus);
+                }
+                if (store.vetSupervisor) {
+                    setVerifiedDoctorName(store.vetSupervisor);
+                }
             }
-            if (dashRes.ok && dashRes.data) {
-                const { store, products, orders: apiOrders } = dashRes.data;
-                if (store) {
-                    setStoreProfile((prev) => ({
-                        ...prev,
-                        name: store.name || prev.name,
-                        city: store.city || prev.city,
-                        licenseNumber: store.licenseNumber || prev.licenseNumber,
-                        vetSupervisor: store.vetSupervisor || prev.vetSupervisor,
-                    }));
-                    if (store.verificationStatus) {
-                        setApiVerificationStatus(store.verificationStatus);
-                    }
-                    if (store.vetSupervisor) {
-                        setVerifiedDoctorName(store.vetSupervisor);
-                    }
-                }
-                if (Array.isArray(products)) {
-                    setApiStoreProducts(
-                        products.map((p) => ({
-                            ...p,
-                            approvalStatus: p.approvalStatus || p.doctorLabel?.approvalStatus,
-                        }))
-                    );
-                }
-                if (Array.isArray(apiOrders)) {
-                    setOrders(apiOrders.map(mapStoreOrderToUi));
-                }
+            if (metrics) {
+                setStoreMetrics({
+                    paidRevenue: Number(metrics.paidRevenue || 0),
+                    escrowHeldAmount: Number(metrics.escrowHeldAmount || 0),
+                    pendingPayoutAmount: Number(metrics.pendingPayoutAmount || 0),
+                    disbursedPayoutAmount: Number(metrics.disbursedPayoutAmount || 0),
+                });
             }
-        });
+            if (Array.isArray(payouts)) {
+                setStorePayouts(payouts);
+            }
+            if (Array.isArray(products)) {
+                setApiStoreProducts(
+                    products.map((p) => ({
+                        ...p,
+                        approvalStatus: p.approvalStatus || p.doctorLabel?.approvalStatus,
+                    }))
+                );
+            }
+            if (Array.isArray(apiOrders)) {
+                const mappedOrders = apiOrders.map(mapStoreOrderToUi);
+                setOrders(mappedOrders);
+                setTimelines(
+                    mappedOrders.slice(0, 4).map((o, idx) => ({
+                        id: `tl-${o.id}`,
+                        category: o.productName,
+                        meta: `${o.qty} unit`,
+                        progress: o.status === 'Selesai' ? 100 : o.status === 'Dikirim' ? 75 : o.status === 'Dikemas' ? 40 : 15,
+                        taskLabel: `${o.id} (${o.status})`,
+                        dateRange: o.date,
+                        startPct: Math.min(60, idx * 14 + 4),
+                        widthPct: 36,
+                        avatars: [o.initials],
+                    }))
+                );
+            }
+        }
+    };
+
+    useEffect(() => {
+        let active = true;
+        loadSellerWorkspace(() => !active);
 
         return () => {
             active = false;
         };
-    }, []);
+    }, [currentUser?.id, activeSection]);
 
     useEffect(() => {
         const onKey = (e) => {
@@ -714,31 +617,61 @@ export default function SellerDashboardPage({
     // Live derived KPI numbers calibrated around real orders & products
     const newOrdersCount = orders.filter((o) => o.status === 'Baru').length;
     const packedOrdersCount = orders.filter((o) => o.status === 'Dikemas').length;
+    const actionableOrdersCount = newOrdersCount + packedOrdersCount;
+    const unreadNotifCount = storeNotifications.filter((n) => !n.readAt).length;
+    const bellAlertCount = unreadNotifCount > 0 ? unreadNotifCount : actionableOrdersCount;
     const shippingOrdersCount = orders.filter((o) => o.status === 'Dikirim').length;
     const completedOrdersCount = orders.filter((o) => o.status === 'Selesai').length;
     const lowStockCount = sellerProducts.filter((p) => (p.stock || 0) <= 10).length;
 
-    const totalOrdersCount = orders.length + 42;
-    const totalDoneDisplay = completedOrdersCount + 26;
-    const totalProcessDisplay = newOrdersCount + packedOrdersCount + shippingOrdersCount + 10;
-    const totalLowStockDisplay = lowStockCount + 4;
+    const totalOrdersCount = orders.length;
+    const totalDoneDisplay = completedOrdersCount;
+    const totalProcessDisplay = newOrdersCount + packedOrdersCount + shippingOrdersCount;
+    const totalLowStockDisplay = lowStockCount;
+
+    const activityChartData = useMemo(
+        () => buildActivitySeries(orders, activityPeriod === '7d' ? 7 : 14),
+        [orders, activityPeriod]
+    );
 
     const statusSegments = useMemo(() => {
-        const baru = newOrdersCount + 16;
-        const dikemas = packedOrdersCount + 13;
-        const dikirim = shippingOrdersCount + 7;
-        const selesai = completedOrdersCount + 6;
+        const baru = newOrdersCount;
+        const dikemas = packedOrdersCount;
+        const dikirim = shippingOrdersCount;
+        const selesai = completedOrdersCount;
         const sum = baru + dikemas + dikirim + selesai;
+        const safePct = (val) => (sum > 0 ? Math.round((val / sum) * 100) : 0);
         return {
             total: sum,
             items: [
-                { label: 'Pesanan Baru', count: baru, pct: Math.round((baru / sum) * 100), color: '#18181B' },
-                { label: 'Dikemas', count: dikemas, pct: Math.round((dikemas / sum) * 100), color: '#52525B' },
-                { label: 'Dikirim', count: dikirim, pct: Math.round((dikirim / sum) * 100), color: '#A1A1AA' },
-                { label: 'Selesai', count: selesai, pct: Math.round((selesai / sum) * 100), color: '#D4D4D8' },
+                { label: 'Pesanan Baru', count: baru, pct: safePct(baru), color: '#18181B' },
+                { label: 'Dikemas', count: dikemas, pct: safePct(dikemas), color: '#52525B' },
+                { label: 'Dikirim', count: dikirim, pct: safePct(dikirim), color: '#A1A1AA' },
+                { label: 'Selesai', count: selesai, pct: safePct(selesai), color: '#D4D4D8' },
             ],
         };
     }, [newOrdersCount, packedOrdersCount, shippingOrdersCount, completedOrdersCount]);
+
+    const recentActivities = useMemo(() => {
+        if (storeNotifications.length > 0) {
+            return storeNotifications.slice(0, 3).map((n) => ({
+                id: n.id,
+                initials: 'AN',
+                actor: n.data?.title || n.title || 'Notifikasi',
+                action: '',
+                context: n.data?.message || n.message || '',
+                timeAgo: 'Terbaru',
+            }));
+        }
+        return orders.slice(0, 3).map((ord) => ({
+            id: `act-${ord.id}`,
+            initials: ord.initials,
+            actor: ord.buyerName,
+            action: `memesan ${ord.productName}`,
+            context: `${ord.id} (${ord.status})`,
+            timeAgo: ord.date,
+        }));
+    }, [storeNotifications, orders]);
 
     const upcomingDeliveries = useMemo(() => {
         return orders.filter((o) => o.status !== 'Selesai').slice(0, 4);
@@ -1027,7 +960,7 @@ export default function SellerDashboardPage({
         { id: 'orders', label: 'Pesanan', icon: BagIcon },
         { id: 'timeline', label: 'Jadwal Kirim', icon: CalendarIcon },
         { id: 'customers', label: 'Pelanggan', icon: UsersIcon },
-        { id: 'reports', label: 'Laporan', icon: ChartBarIcon },
+        { id: 'reports', label: 'Dana & Laporan', icon: ChartBarIcon },
         { id: 'settings', label: 'Pengaturan', icon: SettingsIcon },
     ];
 
@@ -1108,9 +1041,9 @@ export default function SellerDashboardPage({
                                         <IconComp className="h-4 w-4" />
                                         <span>{item.label}</span>
                                     </span>
-                                    {item.id === 'orders' && newOrdersCount > 0 && (
+                                    {item.id === 'orders' && actionableOrdersCount > 0 && (
                                         <span className="rounded-full bg-[#111111] px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                                            {newOrdersCount}
+                                            {actionableOrdersCount}
                                         </span>
                                     )}
                                 </button>
@@ -1119,9 +1052,26 @@ export default function SellerDashboardPage({
                     </nav>
                 </div>
 
-                {/* Bottom Seller Profile Row */}
-                <div className="border-t border-[#E5E5E5] pt-4">
-                    <div className="flex items-center justify-between gap-2 px-1">
+                {/* Bottom Seller Profile & Landing Page Return */}
+                <div className="space-y-2.5 border-t border-[#E5E5E5] pt-4">
+                    <button
+                        type="button"
+                        onClick={() => onNavigatePath('/')}
+                        className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl border border-[#E5E5E5] bg-white px-3 text-[12px] font-semibold text-[#111111] transition-colors hover:border-[#111111]"
+                    >
+                        <ArrowLeftIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Kembali ke Landing Page</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setActiveSection('settings');
+                            setActiveSettingKey('profile');
+                            setMobileMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-1.5 py-1.5 text-left transition-colors hover:bg-[#EAECEF]/70"
+                    >
                         <div className="flex min-w-0 items-center gap-2.5">
                             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[12px] font-semibold text-white">
                                 {storeInitials}
@@ -1131,23 +1081,12 @@ export default function SellerDashboardPage({
                                     {storeProfile.name}
                                 </p>
                                 <p className="truncate text-[11px] text-[#595959]">
-                                    {isMedicineSeller ? 'Penjual Obat' : 'Penjual Perlengkapan'}
+                                    Profil &amp; Pengaturan
                                 </p>
                             </div>
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (onLogout) onLogout();
-                                onNavigatePath('/');
-                            }}
-                            title="Keluar dari akun penjual"
-                            aria-label="Keluar dari akun penjual"
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#595959] hover:bg-[#EAECEF] hover:text-[#111111]"
-                        >
-                            <ArrowLeftIcon className="h-4 w-4" />
-                        </button>
-                    </div>
+                        <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 -rotate-90 text-[#737373]" />
+                    </button>
                 </div>
             </aside>
 
@@ -1187,7 +1126,17 @@ export default function SellerDashboardPage({
                     </div>
 
                     <div className="flex items-center gap-2.5">
-                        <div className="relative hidden sm:block sm:w-64 lg:w-72">
+                        <button
+                            type="button"
+                            onClick={() => onNavigatePath('/')}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#E5E5E5] bg-white px-3 text-[12px] font-medium text-[#111111] transition-colors hover:border-[#111111]"
+                        >
+                            <ArrowLeftIcon className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Landing Page</span>
+                            <span className="sm:hidden">Beranda</span>
+                        </button>
+
+                        <div className="relative hidden sm:block sm:w-56 lg:w-64">
                             <label htmlFor="seller-top-search" className="sr-only">
                                 Cari produk atau pesanan
                             </label>
@@ -1210,40 +1159,114 @@ export default function SellerDashboardPage({
                         <div className="relative">
                             <button
                                 type="button"
-                                onClick={() => setNotifOpen((prev) => !prev)}
-                                aria-label="Notifikasi pesanan dan stok"
+                                onClick={() => {
+                                    const nextOpen = !notifOpen;
+                                    setNotifOpen(nextOpen);
+                                    if (nextOpen) {
+                                        loadSellerWorkspace();
+                                    }
+                                }}
+                                aria-label="Notifikasi pesanan dan pencairan dana"
                                 className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAEAEA] bg-white text-[#111111] hover:border-[#111111]"
                             >
                                 <BellIcon className="h-4 w-4" />
-                                {newOrdersCount > 0 && (
-                                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#111111]" />
+                                {bellAlertCount > 0 && (
+                                    <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#111111] px-1 text-[9px] font-bold text-white">
+                                        {bellAlertCount}
+                                    </span>
                                 )}
                             </button>
 
                             {notifOpen && (
-                                <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-[#E5E5E5] bg-white p-3.5 shadow-lg">
-                                    <p className="text-[12px] font-semibold text-[#111111]">
-                                        Notifikasi Toko ({newOrdersCount} baru)
-                                    </p>
-                                    <div className="mt-2.5 space-y-2">
-                                        {orders.slice(0, 3).map((ord) => (
-                                            <button
-                                                key={ord.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    setNotifOpen(false);
-                                                    setActiveSection('orders');
-                                                }}
-                                                className="block w-full rounded-xl bg-[#FAFAFA] p-2.5 text-left hover:bg-[#F3F3F3]"
-                                            >
-                                                <p className="text-[12px] font-semibold text-[#111111]">
-                                                    {ord.id} · {ord.buyerName}
-                                                </p>
-                                                <p className="mt-0.5 truncate text-[11px] text-[#595959]">
-                                                    {ord.productName} ({ord.status})
-                                                </p>
-                                            </button>
-                                        ))}
+                                <div className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-[#E5E5E5] bg-white p-3.5 shadow-lg">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-[12px] font-semibold text-[#111111]">
+                                            Notifikasi Toko ({bellAlertCount} aktif)
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setNotifOpen(false);
+                                                setActiveSection('orders');
+                                            }}
+                                            className="text-[11px] font-semibold text-[#595959] hover:text-[#111111]"
+                                        >
+                                            Kelola Pesanan
+                                        </button>
+                                    </div>
+                                    <div className="mt-2.5 max-h-80 space-y-2 overflow-y-auto">
+                                        {storeNotifications.length > 0 ? (
+                                            storeNotifications.slice(0, 6).map((notif) => {
+                                                const notifTitle = notif.data?.title || notif.title || 'Notifikasi Toko';
+                                                const notifMessage = notif.data?.message || notif.message || '';
+                                                const notifCategory = notif.data?.category || notif.category || 'order';
+                                                return (
+                                                    <button
+                                                        key={notif.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setNotifOpen(false);
+                                                            if (!notif.readAt && hasAuthToken()) {
+                                                                markNotificationReadApi(notif.id);
+                                                                setStoreNotifications((prev) =>
+                                                                    prev.map((item) =>
+                                                                        item.id === notif.id
+                                                                            ? { ...item, readAt: new Date().toISOString() }
+                                                                            : item
+                                                                    )
+                                                                );
+                                                            }
+                                                            if (notifCategory === 'payout') {
+                                                                setActiveSection('reports');
+                                                            } else {
+                                                                setActiveSection('orders');
+                                                                setOrderStatusFilter('Semua');
+                                                            }
+                                                        }}
+                                                        className={`block w-full rounded-xl p-2.5 text-left transition-colors ${
+                                                            notif.readAt
+                                                                ? 'bg-[#FAFAFA] hover:bg-[#F3F3F3]'
+                                                                : 'border border-[#E5E5E5] bg-[#F5F5F7] hover:bg-[#EAECEF]'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <p className="text-[12px] font-semibold text-[#111111]">
+                                                                {notifTitle}
+                                                            </p>
+                                                            {!notif.readAt && (
+                                                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#111111]" />
+                                                            )}
+                                                        </div>
+                                                        <p className="mt-0.5 line-clamp-2 text-[11px] text-[#595959]">
+                                                            {notifMessage}
+                                                        </p>
+                                                    </button>
+                                                );
+                                            })
+                                        ) : orders.length > 0 ? (
+                                            orders.slice(0, 4).map((ord) => (
+                                                <button
+                                                    key={ord.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setNotifOpen(false);
+                                                        setActiveSection('orders');
+                                                    }}
+                                                    className="block w-full rounded-xl bg-[#FAFAFA] p-2.5 text-left hover:bg-[#F3F3F3]"
+                                                >
+                                                    <p className="text-[12px] font-semibold text-[#111111]">
+                                                        {ord.id} · {ord.buyerName}
+                                                    </p>
+                                                    <p className="mt-0.5 truncate text-[11px] text-[#595959]">
+                                                        {ord.productName} ({ord.status})
+                                                    </p>
+                                                </button>
+                                            ))
+                                        ) : (
+                                            <p className="py-3 text-center text-[11.5px] text-[#737373]">
+                                                Belum ada notifikasi atau pesanan baru.
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
                             )}
@@ -1262,33 +1285,18 @@ export default function SellerDashboardPage({
 
                 {/* Main Content Area */}
                 <main className="mx-auto w-full max-w-[1260px] flex-1 space-y-5 px-5 py-6 lg:px-8">
-                    {isMedicineSeller && (
-                        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAEAEA] bg-white px-5 py-3.5">
-                            <div className="flex items-center gap-3">
-                                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F5F5F5] text-[#111111]">
-                                    <MedicalCrossIcon className="h-4 w-4" />
-                                </span>
-                                <div>
-                                    <p className="text-[13px] font-semibold text-[#111111]">
-                                        Status Legalitas Penjual Obat:{' '}
-                                        {pharmacyVerificationStatus === 'verified'
-                                            ? 'Verified'
-                                            : pharmacyVerificationStatus === 'rejected'
-                                              ? 'Rejected'
-                                              : 'Pending Verifikasi Admin'}
-                                    </p>
-                                    <p className="text-[12px] text-[#595959]">
-                                        Izin: {storeProfile.licenseNumber} · Penanggung Jawab:{' '}
-                                        {storeProfile.vetSupervisor}
-                                    </p>
-                                </div>
-                            </div>
-                            <span className="rounded-full border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-1 text-[11.5px] font-semibold text-[#111111]">
-                                {isPharmacyVerified ? 'Aktif Jual Obat Dokter' : 'Publikasi Obat Terkunci'}
-                            </span>
-                        </section>
+                    {dashboardError && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[12.5px] text-[#991B1B]">
+                            <span>{dashboardError}</span>
+                            <button
+                                type="button"
+                                onClick={() => loadSellerWorkspace()}
+                                className="rounded-lg bg-[#991B1B] px-3 py-1.5 text-[11.5px] font-semibold text-white"
+                            >
+                                Muat Ulang
+                            </button>
+                        </div>
                     )}
-
                     {activeSection === 'overview' && (
                         <>
                             {/* Top Greeting & Date / Create Product CTA */}
@@ -1455,7 +1463,7 @@ export default function SellerDashboardPage({
                                     </div>
 
                                     <SalesActivityChart
-                                        data={activityPeriod === '7d' ? ACTIVITY_7_DAYS : ACTIVITY_30_DAYS}
+                                        data={activityChartData}
                                     />
                                 </article>
 
@@ -1547,7 +1555,11 @@ export default function SellerDashboardPage({
                                                     </span>
                                                 </div>
 
-                                                {timelines.map((row) => (
+                                                {timelines.length === 0 ? (
+                                                    <p className="py-8 text-center text-[12px] text-[#737373]">
+                                                        Belum ada jadwal pengemasan aktif.
+                                                    </p>
+                                                ) : timelines.map((row) => (
                                                     <div
                                                         key={row.id}
                                                         className="grid grid-cols-[195px_1fr] items-center gap-3 py-3"
@@ -1627,7 +1639,11 @@ export default function SellerDashboardPage({
                                         </div>
 
                                         <div className="mt-3.5 space-y-3">
-                                            {upcomingDeliveries.map((ord) => (
+                                            {upcomingDeliveries.length === 0 ? (
+                                                <p className="py-4 text-center text-[12px] text-[#737373]">
+                                                    Belum ada jadwal pengiriman terdekat.
+                                                </p>
+                                            ) : upcomingDeliveries.map((ord) => (
                                                 <div
                                                     key={ord.id}
                                                     className="flex items-center justify-between gap-3"
@@ -1674,7 +1690,11 @@ export default function SellerDashboardPage({
                                         </div>
 
                                         <div className="mt-3.5 space-y-3">
-                                            {RECENT_ACTIVITIES.map((act) => (
+                                            {recentActivities.length === 0 ? (
+                                                <p className="py-4 text-center text-[12px] text-[#737373]">
+                                                    Belum ada aktivitas pesanan terbaru.
+                                                </p>
+                                            ) : recentActivities.map((act) => (
                                                 <div key={act.id} className="flex items-start justify-between gap-2.5">
                                                     <div className="flex min-w-0 items-start gap-2.5">
                                                         <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EAECEF] text-[10.5px] font-semibold text-[#111111]">
@@ -1871,7 +1891,11 @@ export default function SellerDashboardPage({
                                                         Status: {order.status}
                                                     </p>
                                                 </div>
-                                                {order.status !== 'Selesai' && (
+                                                {order.status === 'Dikirim' ? (
+                                                    <span className="rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] px-3.5 py-2 text-[11.5px] font-medium text-[#595959]">
+                                                        Menunggu Pembeli Terima
+                                                    </span>
+                                                ) : order.status !== 'Selesai' && (
                                                     <button
                                                         type="button"
                                                         onClick={() => handleAdvanceOrder(order.id)}
@@ -1879,9 +1903,7 @@ export default function SellerDashboardPage({
                                                     >
                                                         {order.status === 'Baru'
                                                             ? 'Kemas Paket'
-                                                            : order.status === 'Dikemas'
-                                                              ? 'Kirim Pesanan'
-                                                              : 'Tandai Selesai'}
+                                                            : 'Kirim Pesanan'}
                                                     </button>
                                                 )}
                                             </div>
@@ -1903,7 +1925,11 @@ export default function SellerDashboardPage({
                                 </p>
                             </div>
                             <div className="mt-4 space-y-3">
-                                {timelines.map((row) => (
+                                {timelines.length === 0 ? (
+                                    <p className="py-8 text-center text-[13px] text-[#595959]">
+                                        Belum ada jadwal pengiriman atau restock aktif.
+                                    </p>
+                                ) : timelines.map((row) => (
                                     <div
                                         key={row.id}
                                         className="flex flex-col justify-between gap-3.5 rounded-2xl border border-[#EAEAEA] p-4 sm:flex-row sm:items-center sm:gap-4"
@@ -1952,7 +1978,11 @@ export default function SellerDashboardPage({
                                 </p>
                             </div>
                             <div className="mt-3 divide-y divide-[#F0F0F0] sm:mt-4">
-                                {customersSummary.map((cust) => (
+                                {customersSummary.length === 0 ? (
+                                    <p className="py-8 text-center text-[13px] text-[#595959]">
+                                        Belum ada data pelanggan karena belum terdapat transaksi pesanan.
+                                    </p>
+                                ) : customersSummary.map((cust) => (
                                     <div key={cust.name} className="flex items-center justify-between gap-3 py-3 sm:gap-4 sm:py-3.5">
                                         <div className="flex min-w-0 flex-1 items-center gap-3">
                                             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#18181B] text-[11.5px] font-semibold text-white sm:h-10 sm:w-10 sm:text-[12px]">
@@ -1980,26 +2010,110 @@ export default function SellerDashboardPage({
                     )}
 
                     {activeSection === 'reports' && (
-                        <section className="space-y-4">
-                            <div className="rounded-2xl border border-[#EAEAEA] bg-white p-6">
-                                <h1 className="text-[20px] font-bold text-[#111111]">Laporan Penjualan Non-Obat</h1>
-                                <p className="mt-0.5 text-[13px] text-[#595959]">
-                                    Ringkasan pendapatan bulanan berdasarkan kategori produk toko.
-                                </p>
+                        <section className="space-y-5">
+                            <div className="rounded-2xl border border-[#EAEAEA] bg-white p-5 sm:p-6">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <h1 className="text-[20px] font-bold text-[#111111]">
+                                            Dana Escrow &amp; Pencairan Rekening
+                                        </h1>
+                                        <p className="mt-0.5 text-[13px] text-[#595959]">
+                                            Pembayaran pembeli ditahan Admin hingga pembeli mengonfirmasi barang diterima, lalu siap dicairkan ke rekening toko Anda.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setActiveSection('settings');
+                                            setActiveSettingKey('payout');
+                                        }}
+                                        className="min-h-[36px] rounded-xl border border-[#E5E5E5] bg-white px-4 text-[12px] font-semibold text-[#111111] hover:border-[#111111]"
+                                    >
+                                        Atur Rekening ({storePrefs.bankName})
+                                    </button>
+                                </div>
+
                                 <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                                    <div className="rounded-xl bg-[#FAFAFA] p-4">
-                                        <p className="text-[12px] text-[#595959]">Omzet Desember</p>
-                                        <p className="mt-1 text-[22px] font-bold text-[#111111]">Rp 24.850.000</p>
+                                    <div className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4">
+                                        <p className="text-[12px] font-medium text-[#595959]">
+                                            Ditahan Escrow (Menunggu Terima)
+                                        </p>
+                                        <p className="mt-1 text-[22px] font-bold text-[#111111] tabular-nums">
+                                            {formatRupiah(storeMetrics.escrowHeldAmount)}
+                                        </p>
+                                        <p className="mt-1 text-[11px] text-[#737373]">
+                                            Sudah lunas dibayar pembeli, cair otomatis setelah konfirmasi terima.
+                                        </p>
                                     </div>
-                                    <div className="rounded-xl bg-[#FAFAFA] p-4">
-                                        <p className="text-[12px] text-[#595959]">Kategori Terlaris</p>
-                                        <p className="mt-1 text-[22px] font-bold text-[#111111]">Makanan Kucing</p>
+                                    <div className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4">
+                                        <p className="text-[12px] font-medium text-[#595959]">
+                                            Siap / Antrean Pencairan Admin
+                                        </p>
+                                        <p className="mt-1 text-[22px] font-bold text-[#111111] tabular-nums">
+                                            {formatRupiah(storeMetrics.pendingPayoutAmount)}
+                                        </p>
+                                        <p className="mt-1 text-[11px] text-[#737373]">
+                                            Barang diterima pembeli, menunggu transfer Admin ke {storePrefs.bankName}.
+                                        </p>
                                     </div>
-                                    <div className="rounded-xl bg-[#FAFAFA] p-4">
-                                        <p className="text-[12px] text-[#595959]">Tingkat Selesai Tepat Waktu</p>
-                                        <p className="mt-1 text-[22px] font-bold text-[#111111]">96.4%</p>
+                                    <div className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4">
+                                        <p className="text-[12px] font-medium text-[#595959]">
+                                            Sudah Cair ke Rekening
+                                        </p>
+                                        <p className="mt-1 text-[22px] font-bold text-[#111111] tabular-nums">
+                                            {formatRupiah(storeMetrics.disbursedPayoutAmount)}
+                                        </p>
+                                        <p className="mt-1 text-[11px] text-[#737373]">
+                                            Rekening tujuan: {storePrefs.bankName}{' '}
+                                            {storePrefs.bankAccount || '(Belum diisi)'}
+                                        </p>
                                     </div>
                                 </div>
+                            </div>
+
+                            <div className="rounded-2xl border border-[#EAEAEA] bg-white p-5 sm:p-6">
+                                <h2 className="text-[16px] font-bold text-[#111111]">
+                                    Riwayat Pencairan Dana Pesanan
+                                </h2>
+                                {storePayouts.length === 0 ? (
+                                    <p className="mt-3 text-[13px] text-[#595959]">
+                                        Belum ada antrean pencairan dana. Pencairan terbentuk otomatis ketika pembeli mengonfirmasi pesanan diterima.
+                                    </p>
+                                ) : (
+                                    <div className="mt-4 space-y-2.5">
+                                        {storePayouts.map((pay) => (
+                                            <div
+                                                key={pay.id}
+                                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3.5"
+                                            >
+                                                <div>
+                                                    <p className="text-[13.5px] font-semibold text-[#111111]">
+                                                        {pay.invoiceCode || `Pencairan #${pay.id}`}
+                                                    </p>
+                                                    <p className="mt-0.5 text-[12px] text-[#595959]">
+                                                        Tujuan: {pay.bankName} · {pay.accountNumber} ({pay.accountHolder})
+                                                    </p>
+                                                </div>
+                                                <div className="text-right">
+                                                    <p className="text-[14.5px] font-bold text-[#111111] tabular-nums">
+                                                        {formatRupiah(pay.amount)}
+                                                    </p>
+                                                    <span
+                                                        className={`mt-0.5 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                                            pay.status === 'processed'
+                                                                ? 'bg-[#111111] text-white'
+                                                                : 'border border-[#D4D4D4] bg-white text-[#111111]'
+                                                        }`}
+                                                    >
+                                                        {pay.status === 'processed'
+                                                            ? 'Sudah Cair ke Rekening'
+                                                            : 'Menunggu Transfer Admin'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </section>
                     )}
@@ -2204,14 +2318,25 @@ export default function SellerDashboardPage({
                                                             <IconComp className="h-[18px] w-[18px] text-[#595959]" />
                                                             <span>{row.label}</span>
                                                         </span>
-                                                        <span className="flex items-center gap-2 text-[12px] text-[#737373]">
-                                                            {row.value && <span>{row.value}</span>}
-                                                            <ChevronDownIcon className="h-3.5 w-3.5 -rotate-90" />
-                                                        </span>
-                                                    </button>
-                                                );
-                                            })}
+                                                    <span className="flex items-center gap-2 text-[12px] text-[#737373]">
+                                                        {row.value && <span>{row.value}</span>}
+                                                        <ChevronDownIcon className="h-3.5 w-3.5 -rotate-90" />
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
                                         </div>
+                                    </div>
+
+                                    {/* Bottom Profile Session & Logout Action */}
+                                    <div className="pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => setLogoutConfirmOpen(true)}
+                                            className="flex min-h-[46px] w-full items-center justify-center rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 text-[13px] font-semibold text-[#991B1B] transition-colors hover:bg-[#FEE2E2]"
+                                        >
+                                            Keluar dari Akun
+                                        </button>
                                     </div>
                                 </div>
 
@@ -2328,6 +2453,24 @@ export default function SellerDashboardPage({
                                             >
                                                 Simpan Profil Toko
                                             </button>
+
+                                            <div className="border-t border-[#EAEAEA] pt-4">
+                                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                                    <div>
+                                                        <p className="text-[13px] font-semibold text-[#111111]">Sesi Akun</p>
+                                                        <p className="text-[12px] text-[#595959]">
+                                                            Keluar dari akun penjual saat selesai mengelola toko.
+                                                        </p>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setLogoutConfirmOpen(true)}
+                                                        className="min-h-[40px] rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 text-[12.5px] font-semibold text-[#991B1B] transition-colors hover:bg-[#FEE2E2]"
+                                                    >
+                                                        Keluar dari Akun
+                                                    </button>
+                                                </div>
+                                            </div>
                                         </form>
                                     )}
 
@@ -2632,16 +2775,32 @@ export default function SellerDashboardPage({
 
                                     {activeSettingKey === 'payout' && (
                                         <form
-                                            onSubmit={(e) => {
+                                            onSubmit={async (e) => {
                                                 e.preventDefault();
-                                                setSettingsNotice('Rekening pencairan dana toko berhasil disimpan.');
+                                                if (!storePrefs.bankAccount.trim()) {
+                                                    setSettingsNotice('Masukkan nomor rekening pencairan terlebih dahulu.');
+                                                    return;
+                                                }
+                                                if (hasAuthToken()) {
+                                                    const res = await updateSellerStoreApi({
+                                                        payout_bank_name: storePrefs.bankName,
+                                                        payout_account_number: storePrefs.bankAccount.trim(),
+                                                        payout_account_holder: storePrefs.bankHolder.trim() || storeProfile.name,
+                                                    });
+                                                    if (!res.ok) {
+                                                        setSettingsNotice(res.message || 'Gagal menyimpan rekening pencairan.');
+                                                        return;
+                                                    }
+                                                }
+                                                setSettingsNotice('Rekening pencairan dana toko berhasil disimpan dan tersinkronisasi.');
+                                                loadSellerWorkspace();
                                             }}
                                             className="space-y-4"
                                         >
                                             <div>
                                                 <h2 className="text-[17px] font-bold text-[#111111]">Rekening Pencairan Dana</h2>
                                                 <p className="mt-0.5 text-[12.5px] text-[#595959]">
-                                                    Atur rekening tujuan dan siklus transfer hasil penjualan toko Anda.
+                                                    Atur rekening tujuan pencairan dana setelah pesanan dikonfirmasi diterima oleh pembeli.
                                                 </p>
                                             </div>
                                             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -2670,6 +2829,7 @@ export default function SellerDashboardPage({
                                                     <input
                                                         id="bank-acc"
                                                         type="text"
+                                                        placeholder="Contoh: 1370019988776"
                                                         value={storePrefs.bankAccount}
                                                         onChange={(e) =>
                                                             setStorePrefs((prev) => ({ ...prev, bankAccount: e.target.value }))
@@ -2677,6 +2837,21 @@ export default function SellerDashboardPage({
                                                         className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px]"
                                                     />
                                                 </div>
+                                            </div>
+                                            <div>
+                                                <label htmlFor="bank-holder" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                                    Nama Pemilik Rekening
+                                                </label>
+                                                <input
+                                                    id="bank-holder"
+                                                    type="text"
+                                                    placeholder="Nama sesuai buku tabungan"
+                                                    value={storePrefs.bankHolder}
+                                                    onChange={(e) =>
+                                                        setStorePrefs((prev) => ({ ...prev, bankHolder: e.target.value }))
+                                                    }
+                                                    className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px]"
+                                                />
                                             </div>
                                             <div>
                                                 <label htmlFor="payout-cycle" className="mb-1 block text-[12px] font-semibold text-[#111111]">
@@ -2982,6 +3157,44 @@ export default function SellerDashboardPage({
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {logoutConfirmOpen && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Konfirmasi Keluar Akun"
+                    className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4"
+                >
+                    <div className="w-full max-w-sm space-y-4 rounded-2xl border border-[#E5E5E5] bg-white p-6 shadow-xl">
+                        <div>
+                            <h2 className="text-[17px] font-bold text-[#111111]">Yakin mau keluar dari akun?</h2>
+                            <p className="mt-1.5 text-[13px] leading-relaxed text-[#595959]">
+                                Anda akan keluar dari dashboard penjual dan perlu login kembali untuk mengakses panel toko.
+                            </p>
+                        </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => setLogoutConfirmOpen(false)}
+                                className="min-h-[40px] rounded-xl border border-[#E5E5E5] bg-white px-4 text-[12.5px] font-medium text-[#111111] hover:border-[#111111]"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setLogoutConfirmOpen(false);
+                                    if (onLogout) onLogout();
+                                    onNavigatePath('/');
+                                }}
+                                className="min-h-[40px] rounded-xl bg-[#991B1B] px-5 text-[12.5px] font-semibold text-white hover:bg-[#7F1D1D]"
+                            >
+                                Ya, Keluar Akun
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

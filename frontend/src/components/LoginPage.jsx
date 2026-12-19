@@ -12,6 +12,8 @@ const PORTAL_ROLES = [
         subtitle:
             'Masuk untuk berbelanja makanan, perlengkapan, obat berlabel dokter, cek foto penyakit lewat Mora AI, dan konsultasi pakar.',
         placeholderEmail: 'user@animora.id',
+        demoEmail: 'user@animora.id',
+        demoPassword: 'password',
     },
     {
         id: 'seller',
@@ -20,7 +22,9 @@ const PORTAL_ROLES = [
         titleHighlight: 'pesanan produk.',
         subtitle:
             'Masuk ke dasbor penjual makanan, kandang, mainan, dan aksesoris hewan peliharaan Anda.',
-        placeholderEmail: 'toko@animora.id',
+        placeholderEmail: 'seller@animora.id',
+        demoEmail: 'seller@animora.id',
+        demoPassword: 'password',
     },
     {
         id: 'medicine_seller',
@@ -30,6 +34,8 @@ const PORTAL_ROLES = [
         subtitle:
             'Portal khusus penjual obat terverifikasi Admin untuk mengelola obat berlabel dokter, dosis, dan pesanan pelanggan.',
         placeholderEmail: 'apotek@animora.id',
+        demoEmail: 'apotek@animora.id',
+        demoPassword: 'password',
     },
     {
         id: 'expert',
@@ -39,6 +45,8 @@ const PORTAL_ROLES = [
         subtitle:
             'Masuk untuk membalas chat konsultasi, meninjau lampiran foto Mora AI, dan menerima permintaan hire.',
         placeholderEmail: 'pakar@animora.id',
+        demoEmail: 'pakar@animora.id',
+        demoPassword: 'password',
     },
 ];
 
@@ -50,12 +58,16 @@ const ADMIN_ROLE = {
     subtitle:
         'Portal terpisah khusus Administrator untuk memverifikasi penjual obat berlabel dokter, sertifikasi ahli pakar, dan moderasi katalog.',
     placeholderEmail: 'admin@animora.id',
+    demoEmail: 'admin@animora.id',
+    demoPassword: 'password',
 };
 
 export default function LoginPage({ isAdminRoute = false, routeNotice = '', onNavigatePath, onLoginSuccess }) {
     const [selectedRole, setSelectedRole] = useState('user');
-    const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
+    const [email, setEmail] = useState(() => (isAdminRoute ? ADMIN_ROLE.demoEmail : PORTAL_ROLES[0].demoEmail));
+    const [password, setPassword] = useState(() =>
+        isAdminRoute ? ADMIN_ROLE.demoPassword : PORTAL_ROLES[0].demoPassword
+    );
     const [adminPin, setAdminPin] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -63,6 +75,14 @@ export default function LoginPage({ isAdminRoute = false, routeNotice = '', onNa
     const [feedback, setFeedback] = useState(() =>
         routeNotice ? { type: 'info', message: routeNotice } : { type: '', message: '' }
     );
+
+    useEffect(() => {
+        const target = isAdminRoute
+            ? ADMIN_ROLE
+            : PORTAL_ROLES.find((r) => r.id === selectedRole) || PORTAL_ROLES[0];
+        setEmail(target.demoEmail);
+        setPassword(target.demoPassword);
+    }, [isAdminRoute]);
 
     useEffect(() => {
         if (routeNotice) {
@@ -262,6 +282,8 @@ export default function LoginPage({ isAdminRoute = false, routeNotice = '', onNa
                                                 type="button"
                                                 onClick={() => {
                                                     setSelectedRole(role.id);
+                                                    setEmail(role.demoEmail);
+                                                    setPassword(role.demoPassword);
                                                     setFeedback({ type: '', message: '' });
                                                 }}
                                                 aria-pressed={isSelected}

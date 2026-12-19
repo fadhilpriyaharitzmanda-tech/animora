@@ -14,22 +14,27 @@ import {
     clearAiDiagnosesApi,
     completeStoreOrderApi,
     consumeGoogleOAuthFromUrl,
+    createAddressApi,
     createAdminCategoryApi,
     createAdminPetTypeApi,
     createEducationArticleApi,
     decideAdminVerificationApi,
+    deleteAddressApi,
     deleteAiDiagnosisApi,
     fetchAdminDashboardApi,
+    fetchAiQuotaApi,
     fetchArticles,
     fetchCatalogFilters,
     fetchExperts,
     fetchMeApi,
+    fetchMyAddressesApi,
     fetchMyAiHistoryApi,
     fetchMyCartApi,
     fetchMyOrdersApi,
     fetchMyWishlistsApi,
     fetchNotificationsApi,
     fetchProducts,
+    getCachedAddresses,
     getStoredAuthSession,
     hasAuthToken,
     logoutAccountApi,
@@ -38,6 +43,7 @@ import {
     processAdminPayoutApi,
     removeCartItemApi,
     resolveAdminDisputeApi,
+    saveCachedAddresses,
     submitExpertReviewApi,
     submitProductReviewApi,
     submitStoreDisputeApi,
@@ -63,7 +69,7 @@ import SellerDashboardPage from './components/SellerDashboardPage';
 import UserOrdersPage from './components/UserOrdersPage';
 import ExpertDashboardPage from './components/ExpertDashboardPage';
 import AdminDashboardPage from './components/AdminDashboardPage';
-import { CameraIcon, ChatIcon, CloseIcon } from './components/Icons';
+import { CameraIcon, ChatIcon, CheckIcon, CloseIcon, UserIcon } from './components/Icons';
 import { ProductVisual } from './components/ProductVisuals';
 import {
     CartDrawer,
@@ -82,6 +88,7 @@ function resolvePageFromPath(pathname) {
     if (clean === '/register') return 'register';
     if (clean === '/katalog') return 'catalog';
     if (clean === '/orders') return 'orders';
+    if (clean === '/profile') return 'profile';
     if (clean === '/checkout') return 'checkout';
     if (clean.startsWith('/produk/')) return 'product-detail';
     if (clean.startsWith('/edukasi/')) return 'article-detail';
@@ -138,16 +145,27 @@ export default function App() {
     const [checkoutBackPath, setCheckoutBackPath] = useState('/katalog');
     const [flyEffect, setFlyEffect] = useState(null);
     const [cartToast, setCartToast] = useState(null);
+    const [authToast, setAuthToast] = useState(null);
     const [cartBump, setCartBump] = useState(false);
     const toastTimerRef = useRef(null);
+    const authToastTimerRef = useRef(null);
     const [currentUser, setCurrentUser] = useState(() => getStoredAuthSession().user);
-    const [loginNotice, setLoginNotice] = useState('');
     const [authGuardNotice, setAuthGuardNotice] = useState('');
     const [products, setProducts] = useState(PRODUCTS);
     const [experts, setExperts] = useState(EXPERTS);
     const [articles, setArticles] = useState(EDUCATION_ARTICLES);
     const [userOrders, setUserOrders] = useState(INITIAL_USER_ORDERS);
+    const [userAddresses, setUserAddresses] = useState(() => {
+        const storedUser = getStoredAuthSession().user;
+        return getCachedAddresses(storedUser?.id);
+    });
+    const [preferredShipping, setPreferredShipping] = useState(() => {
+        if (typeof window === 'undefined') return 'reguler';
+        return window.localStorage.getItem('animora_preferred_shipping') || 'reguler';
+    });
     const [aiHistory, setAiHistory] = useState(INITIAL_AI_HISTORY);
+    const [aiQuota, setAiQuota] = useState(null);
+    const [postLoginPath, setPostLoginPath] = useState('');
     const [adminQueues, setAdminQueues] = useState(INITIAL_ADMIN_QUEUES);
     const [catalogFilters, setCatalogFilters] = useState({ categories: [], petTypes: [], sellerTypes: [] });
     const [adminMasters, setAdminMasters] = useState({ categories: [], petTypes: [] });
@@ -170,8 +188,8 @@ export default function App() {
     const [isCatalogLoading, setIsCatalogLoading] = useState(false);
 
     // Interactive user states
-    const [wishlistIds, setWishlistIds] = useState(['prod-3']);
-    const [cartItems, setCartItems] = useState([{ product: PRODUCTS[2], qty: 1 }]);
+    const [wishlistIds, setWishlistIds] = useState([]);
+    const [cartItems, setCartItems] = useState([]);
 
     // Modal & Drawer states
     const [menuOpen, setMenuOpen] = useState(false);
@@ -203,6 +221,7 @@ export default function App() {
     const navigateToPage = (page) => {
         if (page === 'catalog') navigateToPath('/katalog');
         else if (page === 'orders') navigateToPath('/orders');
+        else if (page === 'profile') navigateToPath('/profile');
         else if (page === 'education') navigateToPath('/edukasi');
         else if (page === 'experts') navigateToPath('/pakar');
         else if (page === 'expert-chat') navigateToPath('/pakar/chat');
@@ -219,6 +238,14 @@ export default function App() {
 
     const openMoraAiPage = (preset = null) => {
         setAiInitialPreset(preset);
+        if (!currentUser || !hasAuthToken()) {
+            setPostLoginPath('/ai-scan');
+            setAuthGuardNotice(
+                'Silakan masuk dengan akun Animora (role apa saja) untuk menggunakan Mora AI Scan.'
+            );
+            navigateToPath('/login');
+            return;
+        }
         navigateToPath('/ai-scan');
     };
 
@@ -293,12 +320,29 @@ export default function App() {
         const slug = prod.slug || prod.id;
         setDirectCheckoutProduct({ product: prod, qty: 1 });
         setCheckoutBackPath(`/produk/${slug}`);
+        if (!currentUser || !hasAuthToken()) {
+            setPostLoginPath('/checkout');
+            setAuthGuardNotice(
+                'Silakan login terlebih dahulu untuk membeli produk dan melanjutkan checkout.'
+            );
+            navigateToPath('/login');
+            return;
+        }
         navigateToPath('/checkout');
     };
 
     const handleCartCheckout = () => {
+        setCartOpen(false);
         setDirectCheckoutProduct(null);
         setCheckoutBackPath('/katalog');
+        if (!currentUser || !hasAuthToken()) {
+            setPostLoginPath('/checkout');
+            setAuthGuardNotice(
+                'Silakan login terlebih dahulu untuk melanjutkan ke halaman checkout.'
+            );
+            navigateToPath('/login');
+            return;
+        }
         navigateToPath('/checkout');
     };
 
@@ -340,16 +384,23 @@ export default function App() {
     const hydrateUserWorkspace = async (user) => {
         if (!user || !hasAuthToken()) return;
 
-        const [ordRes, aiRes, wishRes, cartRes, notifRes] = await Promise.all([
+        const [ordRes, addrRes, aiRes, quotaRes, wishRes, cartRes, notifRes] = await Promise.all([
             fetchMyOrdersApi(),
+            fetchMyAddressesApi(),
             fetchMyAiHistoryApi(),
+            fetchAiQuotaApi(),
             fetchMyWishlistsApi(),
             fetchMyCartApi(),
             fetchNotificationsApi(),
         ]);
 
         if (ordRes.source === 'api') setUserOrders(ordRes.data);
+        if (addrRes.source === 'api' && Array.isArray(addrRes.data)) {
+            setUserAddresses(addrRes.data);
+            if (user.id) saveCachedAddresses(user.id, addrRes.data);
+        }
         if (aiRes.source === 'api') setAiHistory(aiRes.data);
+        if (quotaRes?.ok && quotaRes.data) setAiQuota(quotaRes.data);
         if (wishRes.source === 'api' && Array.isArray(wishRes.data)) setWishlistIds(wishRes.data);
         if (cartRes.source === 'api' && Array.isArray(cartRes.data)) setCartItems(cartRes.data);
         if (notifRes.source === 'api') {
@@ -366,6 +417,8 @@ export default function App() {
                     experts: adminRes.data.experts,
                     disputes: adminRes.data.disputes,
                     payouts: adminRes.data.payouts,
+                    escrowOrders: adminRes.data.escrowOrders || [],
+                    escrowSummary: adminRes.data.escrowSummary || null,
                 });
                 setAdminMasters({
                     categories: adminRes.data.categories || [],
@@ -390,14 +443,6 @@ export default function App() {
                     setCatalogFilters(filterRes.data);
                 }
                 setApiSource(prodRes.source);
-
-                if (prodRes.source === 'api' && !hasAuthToken()) {
-                    const defaultItem = prodRes.data[2] || prodRes.data[0];
-                    if (defaultItem) {
-                        setWishlistIds([defaultItem.id]);
-                        setCartItems([{ product: defaultItem, qty: 1 }]);
-                    }
-                }
             }
         );
 
@@ -504,6 +549,17 @@ export default function App() {
     };
 
     const handleAddToCart = (product, event) => {
+        if (!currentUser || !hasAuthToken()) {
+            const currentPath =
+                typeof window !== 'undefined' ? window.location.pathname || '/katalog' : '/katalog';
+            setPostLoginPath(currentPath === '/login' || currentPath === '/register' ? '/katalog' : currentPath);
+            setAuthGuardNotice(
+                'Silakan login terlebih dahulu untuk memasukkan produk ke keranjang belanja.'
+            );
+            navigateToPath('/login');
+            return;
+        }
+
         setCartItems((prev) => {
             const existing = prev.find((item) => item.product.id === product.id);
             if (existing) {
@@ -529,6 +585,8 @@ export default function App() {
         }
 
         // Show notification banner
+        if (authToastTimerRef.current) window.clearTimeout(authToastTimerRef.current);
+        setAuthToast(null);
         if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
         setCartToast({ id: Date.now(), product });
         toastTimerRef.current = window.setTimeout(() => {
@@ -643,10 +701,47 @@ export default function App() {
         navigateToPath('/');
     };
 
+    const showAuthToast = ({ title, subtitle, actionLabel = '', actionPath = '', icon = 'user' }) => {
+        if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+        setCartToast(null);
+        if (authToastTimerRef.current) window.clearTimeout(authToastTimerRef.current);
+        setAuthToast({ id: Date.now(), title, subtitle, actionLabel, actionPath, icon });
+        authToastTimerRef.current = window.setTimeout(() => {
+            setAuthToast(null);
+        }, 3600);
+    };
+
+    const refreshNotifications = async () => {
+        if (!hasAuthToken()) return;
+        const notifRes = await fetchNotificationsApi();
+        if (notifRes.source === 'api') {
+            setNotifications(notifRes.data);
+            setUnreadNotificationsCount(notifRes.unreadCount || 0);
+        }
+    };
+
+    const finishAuthRedirect = (role) => {
+        const currentPathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+        if (postLoginPath && postLoginPath.startsWith('/')) {
+            const targetPath = postLoginPath;
+            setPostLoginPath('');
+            navigateToPath(targetPath);
+            return;
+        }
+        if (currentPathname === '/ai-scan' || currentPathname === '/checkout') {
+            navigateToPath(currentPathname);
+            return;
+        }
+        redirectByRole(role);
+    };
+
     const handleLoginSuccess = (user) => {
         setAuthGuardNotice('');
         setCurrentUser(user);
-        setLoginNotice(`Berhasil masuk sebagai ${user.roleLabel} (${user.email}).`);
+        showAuthToast({
+            title: `Berhasil masuk sebagai ${user.roleLabel}`,
+            subtitle: user.email,
+        });
         if (!user.id && hasAuthToken()) {
             fetchMeApi().then((meRes) => {
                 const liveUser = meRes.ok && meRes.data ? meRes.data : user;
@@ -654,12 +749,12 @@ export default function App() {
                     setCurrentUser(meRes.data);
                 }
                 hydrateUserWorkspace(liveUser);
-                redirectByRole(liveUser.role);
+                finishAuthRedirect(liveUser.role);
             });
             return;
         }
         hydrateUserWorkspace(user);
-        redirectByRole(user.role);
+        finishAuthRedirect(user.role);
     };
 
     const handleRegisterSuccess = (user) => {
@@ -670,32 +765,53 @@ export default function App() {
                 user.registrationMessage ||
                 `Pendaftaran ${user.roleLabel} (${user.email}) berhasil dikirim dan berstatus Menunggu Verifikasi Admin. Anda baru dapat masuk setelah disetujui Admin.`;
             setAuthGuardNotice(pendingMsg);
-            setLoginNotice(pendingMsg);
+            showAuthToast({
+                title: 'Pendaftaran menunggu verifikasi',
+                subtitle: `${user.roleLabel} (${user.email})`,
+            });
             navigateToPath('/login');
             return;
         }
 
         setAuthGuardNotice('');
         setCurrentUser(user);
-        setLoginNotice(`Pendaftaran ${user.roleLabel} berhasil (${user.email}).`);
+        showAuthToast({
+            title: `Pendaftaran ${user.roleLabel} berhasil`,
+            subtitle: user.email,
+        });
 
         if (hasAuthToken()) {
             hydrateUserWorkspace(user);
         }
 
-        redirectByRole(user.role);
+        finishAuthRedirect(user.role);
     };
 
     const handleLogout = async () => {
+        const prevEmail = currentUser?.email || '';
         await logoutAccountApi();
         setCurrentUser(null);
-        setLoginNotice('');
+        setAiQuota(null);
+        setPostLoginPath('');
         setNotifications([]);
         setUnreadNotificationsCount(0);
-        setUserOrders(INITIAL_USER_ORDERS);
-        setAiHistory(INITIAL_AI_HISTORY);
+        setUserOrders([]);
+        setUserAddresses([]);
+        setAiHistory([]);
         setWishlistIds([]);
         setCartItems([]);
+        setDirectCheckoutProduct(null);
+        if (
+            ['orders', 'profile', 'checkout', 'ai-scan', 'seller-dashboard', 'expert-dashboard', 'admin-dashboard'].includes(
+                activePage
+            )
+        ) {
+            navigateToPath('/');
+        }
+        showAuthToast({
+            title: 'Berhasil keluar dari akun',
+            subtitle: prevEmail ? `${prevEmail} telah logout.` : 'Sesi akun Anda telah ditutup.',
+        });
     };
 
     useEffect(() => {
@@ -704,9 +820,10 @@ export default function App() {
 
         if (oauthResult.ok && oauthResult.user) {
             setCurrentUser(oauthResult.user);
-            setLoginNotice(
-                `Berhasil masuk dengan Google sebagai ${oauthResult.user.roleLabel} (${oauthResult.user.email}).`
-            );
+            showAuthToast({
+                title: `Berhasil masuk sebagai ${oauthResult.user.roleLabel}`,
+                subtitle: `${oauthResult.user.email} (Google)`,
+            });
             fetchMeApi().then((meRes) => {
                 const liveUser = meRes.ok && meRes.data ? meRes.data : oauthResult.user;
                 if (meRes.ok && meRes.data) {
@@ -722,7 +839,10 @@ export default function App() {
 
         if (oauthResult.error) {
             setAuthGuardNotice(oauthResult.error);
-            setLoginNotice(`Login Google gagal: ${oauthResult.error}`);
+            showAuthToast({
+                title: 'Login Google gagal',
+                subtitle: oauthResult.error,
+            });
         }
     }, []);
 
@@ -884,6 +1004,18 @@ export default function App() {
     const handleResolveDispute = async (disputeId, nextStatus) => {
         if (hasAuthToken() && typeof disputeId === 'number') {
             await resolveAdminDisputeApi(disputeId, nextStatus);
+            const adminRes = await fetchAdminDashboardApi();
+            if (adminRes.ok && adminRes.data) {
+                setAdminQueues((prev) => ({
+                    ...prev,
+                    disputes: adminRes.data.disputes,
+                    payouts: adminRes.data.payouts,
+                    escrowOrders: adminRes.data.escrowOrders || [],
+                    escrowSummary: adminRes.data.escrowSummary || null,
+                }));
+                refreshNotifications();
+                return;
+            }
         }
         setAdminQueues((prev) => ({
             ...prev,
@@ -893,7 +1025,20 @@ export default function App() {
 
     const handleProcessPayout = async (payoutId) => {
         if (hasAuthToken() && typeof payoutId === 'number') {
-            await processAdminPayoutApi(payoutId);
+            const res = await processAdminPayoutApi(payoutId);
+            if (res.ok) {
+                const adminRes = await fetchAdminDashboardApi();
+                if (adminRes.ok && adminRes.data) {
+                    setAdminQueues((prev) => ({
+                        ...prev,
+                        payouts: adminRes.data.payouts,
+                        escrowOrders: adminRes.data.escrowOrders || [],
+                        escrowSummary: adminRes.data.escrowSummary || null,
+                    }));
+                    refreshNotifications();
+                    return;
+                }
+            }
         }
         setAdminQueues((prev) => ({
             ...prev,
@@ -939,6 +1084,71 @@ export default function App() {
         return { ok: true, source: 'local' };
     };
 
+    const handleChangePreferredShipping = (methodId) => {
+        setPreferredShipping(methodId);
+        if (typeof window !== 'undefined') {
+            window.localStorage.setItem('animora_preferred_shipping', methodId);
+        }
+    };
+
+    const handleSaveAddress = async (addressId, payload) => {
+        if (hasAuthToken()) {
+            const res = addressId
+                ? await updateAddressApi(addressId, payload)
+                : await createAddressApi(payload);
+            if (res.ok && res.data) {
+                const listRes = await fetchMyAddressesApi();
+                if (listRes.ok) {
+                    setUserAddresses(listRes.data);
+                    if (currentUser?.id) saveCachedAddresses(currentUser.id, listRes.data);
+                } else {
+                    setUserAddresses((prev) => {
+                        const next = addressId
+                            ? prev.map((a) => (a.id === addressId ? res.data : a))
+                            : [res.data, ...prev];
+                        if (currentUser?.id) saveCachedAddresses(currentUser.id, next);
+                        return next;
+                    });
+                }
+                return { ok: true, data: res.data };
+            }
+            return res;
+        }
+
+        const localEntry = {
+            ...payload,
+            id: addressId || Date.now(),
+        };
+        setUserAddresses((prev) => {
+            const cleared = payload.is_default ? prev.map((a) => ({ ...a, is_default: false })) : prev;
+            if (addressId) {
+                return cleared.map((a) => (a.id === addressId ? localEntry : a));
+            }
+            return [localEntry, ...cleared];
+        });
+        return { ok: true, data: localEntry };
+    };
+
+    const handleSetDefaultAddress = async (addr) => {
+        if (!addr) return;
+        await handleSaveAddress(addr.id, { ...addr, is_default: true });
+    };
+
+    const handleDeleteAddress = async (addressId) => {
+        if (hasAuthToken() && typeof addressId === 'number') {
+            const res = await deleteAddressApi(addressId);
+            if (res.ok) {
+                const listRes = await fetchMyAddressesApi();
+                if (listRes.ok) {
+                    setUserAddresses(listRes.data);
+                    if (currentUser?.id) saveCachedAddresses(currentUser.id, listRes.data);
+                    return;
+                }
+            }
+        }
+        setUserAddresses((prev) => prev.filter((a) => a.id !== addressId));
+    };
+
     const handlePayOrder = async (orderNumber) => {
         if (hasAuthToken()) {
             const res = await payOrderApi(orderNumber);
@@ -959,12 +1169,12 @@ export default function App() {
             prev.map((ord) =>
                 ord.orderNumber === orderNumber
                     ? {
-                          ...ord,
-                          paymentStatus: 'paid',
-                          storeOrders: ord.storeOrders.map((so) =>
-                              so.status === 'menunggu_pembayaran' ? { ...so, status: 'diproses' } : so
-                          ),
-                      }
+                        ...ord,
+                        paymentStatus: 'paid',
+                        storeOrders: ord.storeOrders.map((so) =>
+                            so.status === 'menunggu_pembayaran' ? { ...so, status: 'diproses' } : so
+                        ),
+                    }
                     : ord
             )
         );
@@ -977,6 +1187,7 @@ export default function App() {
             if (res.ok) {
                 const ordRes = await fetchMyOrdersApi();
                 if (ordRes.source === 'api') setUserOrders(ordRes.data);
+                refreshNotifications();
                 return res;
             }
         }
@@ -984,11 +1195,11 @@ export default function App() {
             prev.map((ord) =>
                 ord.orderNumber === orderNumber
                     ? {
-                          ...ord,
-                          storeOrders: ord.storeOrders.map((so) =>
-                              so.id === storeOrderId ? { ...so, status: 'selesai' } : so
-                          ),
-                      }
+                        ...ord,
+                        storeOrders: ord.storeOrders.map((so) =>
+                            so.id === storeOrderId ? { ...so, status: 'selesai' } : so
+                        ),
+                    }
                     : ord
             )
         );
@@ -1090,16 +1301,16 @@ export default function App() {
     const hasValidToken = hasAuthToken();
     const canAccessSellerDashboard = Boolean(
         hasValidToken &&
-            currentUser &&
-            (currentUser.role === 'seller' ||
-                (currentUser.role === 'medicine_seller' &&
-                    currentUser.verificationStatus === 'verified'))
+        currentUser &&
+        (currentUser.role === 'seller' ||
+            (currentUser.role === 'medicine_seller' &&
+                currentUser.verificationStatus === 'verified'))
     );
     const canAccessExpertDashboard = Boolean(
         hasValidToken &&
-            currentUser &&
-            currentUser.role === 'expert' &&
-            currentUser.verificationStatus === 'verified'
+        currentUser &&
+        currentUser.role === 'expert' &&
+        currentUser.verificationStatus === 'verified'
     );
     const canAccessAdminDashboard = Boolean(
         hasValidToken && currentUser && currentUser.role === 'admin'
@@ -1165,7 +1376,10 @@ export default function App() {
                     onOpenCart={() => setCartOpen(true)}
                     onOpenLogin={() => navigateToPath('/login')}
                     onLogout={handleLogout}
-                    onOpenNotifications={() => setNotificationsOpen(true)}
+                    onOpenNotifications={() => {
+                        setNotificationsOpen(true);
+                        refreshNotifications();
+                    }}
                     unreadNotificationsCount={unreadNotificationsCount}
                     cartCount={cartCount}
                     cartBump={cartBump}
@@ -1253,24 +1467,47 @@ export default function App() {
                     />
                 )
             ) : activePage === 'ai-scan' ? (
-                <MoraAiPage
-                    products={publicProducts}
-                    experts={experts}
-                    currentUser={currentUser}
-                    aiHistory={aiHistory}
-                    initialPreset={aiInitialPreset}
-                    onBackHome={() => navigateToPath('/')}
-                    onNavigatePath={navigateToPath}
-                    onSelectCategoryAndGo={handleSelectCategoryAndGo}
-                    onOpenProduct={openProductDetailPage}
-                    onAddToCart={handleAddToCart}
-                    onConsultExpert={(expert, mode, attachedScanLabel) =>
-                        handleExpertAction(expert, mode, attachedScanLabel)
-                    }
-                    onScanRecorded={(entry) => setAiHistory((prev) => [entry, ...prev])}
-                    onDeleteHistory={handleDeleteAiHistory}
-                    onClearHistory={handleClearAiHistory}
-                />
+                currentUser && hasValidToken ? (
+                    <MoraAiPage
+                        products={publicProducts}
+                        experts={experts}
+                        currentUser={currentUser}
+                        aiHistory={aiHistory}
+                        aiQuota={aiQuota}
+                        initialPreset={aiInitialPreset}
+                        onBackHome={() => navigateToPath('/')}
+                        onNavigatePath={navigateToPath}
+                        onSelectCategoryAndGo={handleSelectCategoryAndGo}
+                        onOpenProduct={openProductDetailPage}
+                        onAddToCart={handleAddToCart}
+                        onConsultExpert={(expert, mode, attachedScanLabel) =>
+                            handleExpertAction(expert, mode, attachedScanLabel)
+                        }
+                        onScanRecorded={(entry) => {
+                            if (entry?.id) {
+                                setAiHistory((prev) => [entry, ...prev]);
+                            }
+                        }}
+                        onQuotaUpdate={(nextQuota) => setAiQuota(nextQuota)}
+                        onDeleteHistory={handleDeleteAiHistory}
+                        onClearHistory={handleClearAiHistory}
+                    />
+                ) : (
+                    <LoginPage
+                        isAdminRoute={false}
+                        routeNotice={
+                            authGuardNotice ||
+                            'Silakan masuk dengan akun Animora (role apa saja) untuk menggunakan Mora AI Scan.'
+                        }
+                        onNavigatePath={(targetPath) => {
+                            if (targetPath === '/login' || targetPath === '/register') {
+                                setPostLoginPath('/ai-scan');
+                            }
+                            navigateToPath(targetPath);
+                        }}
+                        onLoginSuccess={handleLoginSuccess}
+                    />
+                )
             ) : activePage === 'expert-chat' ? (
                 <ExpertChatPage
                     experts={experts}
@@ -1282,28 +1519,55 @@ export default function App() {
                     onHireExpert={(expert) => handleExpertAction(expert, 'hire', chatLaunch.attachedScanLabel)}
                 />
             ) : activePage === 'checkout' ? (
-                <CheckoutPage
-                    items={directCheckoutProduct ? [directCheckoutProduct] : cartItems}
-                    currentUser={currentUser}
-                    isDirectBuy={Boolean(directCheckoutProduct)}
-                    onBack={() => navigateToPath(checkoutBackPath)}
-                    onCompleteOrder={(wasDirect, createdOrder) => {
-                        if (createdOrder) {
-                            setUserOrders((prev) => [createdOrder, ...prev]);
+                currentUser && hasValidToken ? (
+                    <CheckoutPage
+                        items={directCheckoutProduct ? [directCheckoutProduct] : cartItems}
+                        currentUser={currentUser}
+                        savedAddresses={userAddresses}
+                        preferredShipping={preferredShipping}
+                        isDirectBuy={Boolean(directCheckoutProduct)}
+                        onBack={() => navigateToPath(checkoutBackPath)}
+                        onSaveAddress={handleSaveAddress}
+                        onAddressesLoaded={(addrs) => {
+                            setUserAddresses(addrs);
+                            if (currentUser?.id) saveCachedAddresses(currentUser.id, addrs);
+                        }}
+                        onCompleteOrder={(wasDirect, createdOrder) => {
+                            if (createdOrder) {
+                                setUserOrders((prev) => {
+                                    const exists = prev.some((o) => o.orderNumber === createdOrder.orderNumber);
+                                    if (exists) {
+                                        return prev.map((o) =>
+                                            o.orderNumber === createdOrder.orderNumber ? createdOrder : o
+                                        );
+                                    }
+                                    return [createdOrder, ...prev];
+                                });
+                            }
+                            if (wasDirect) setDirectCheckoutProduct(null);
+                            else setCartItems([]);
+                            if (hasAuthToken()) {
+                                refreshNotifications();
+                            }
+                        }}
+                        onNavigatePath={navigateToPath}
+                    />
+                ) : (
+                    <LoginPage
+                        isAdminRoute={false}
+                        routeNotice={
+                            authGuardNotice ||
+                            'Silakan login terlebih dahulu untuk mengakses halaman checkout.'
                         }
-                        if (wasDirect) setDirectCheckoutProduct(null);
-                        else setCartItems([]);
-                        if (hasAuthToken()) {
-                            fetchNotificationsApi().then((notifRes) => {
-                                if (notifRes.source === 'api') {
-                                    setNotifications(notifRes.data);
-                                    setUnreadNotificationsCount(notifRes.unreadCount || 0);
-                                }
-                            });
-                        }
-                    }}
-                    onNavigatePath={navigateToPath}
-                />
+                        onNavigatePath={(targetPath) => {
+                            if (targetPath === '/login' || targetPath === '/register') {
+                                setPostLoginPath('/checkout');
+                            }
+                            navigateToPath(targetPath);
+                        }}
+                        onLoginSuccess={handleLoginSuccess}
+                    />
+                )
             ) : activePage === 'login' || activePage === 'admin-login' ? (
                 <LoginPage
                     isAdminRoute={activePage === 'admin-login'}
@@ -1319,21 +1583,6 @@ export default function App() {
             ) : (
                 <>
                     <div className="flex-1" style={{ paddingTop: `${headerHeight + 20}px` }}>
-                        {loginNotice && (
-                            <div className="mx-auto mb-4 w-full max-w-[1280px] px-4 sm:px-8 lg:px-12">
-                                <div className="flex items-center justify-between gap-4 rounded-xl border border-[#E5E5E5] bg-[#F5F5F5] px-4 py-2.5 text-[13px] text-[#111111]">
-                                    <span>{loginNotice}</span>
-                                    <button
-                                        type="button"
-                                        onClick={() => setLoginNotice('')}
-                                        className="shrink-0 text-[12px] font-semibold text-[#595959] hover:text-[#111111]"
-                                    >
-                                        Tutup
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-
                         {activePage === 'home' ? (
                             <HomePage
                                 products={publicProducts}
@@ -1348,24 +1597,58 @@ export default function App() {
                                 wishlistIds={wishlistIds}
                                 onToggleWishlist={handleToggleWishlist}
                             />
-                        ) : activePage === 'orders' ? (
-                            <UserOrdersPage
-                                orders={userOrders}
-                                aiHistory={aiHistory}
-                                allProducts={publicProducts}
-                                wishlistIds={wishlistIds}
-                                onPayOrder={handlePayOrder}
-                                onCompleteStoreOrder={handleCompleteStoreOrder}
-                                onSubmitDispute={handleSubmitDispute}
-                                onToggleWishlist={handleToggleWishlist}
-                                onAddToCart={handleAddToCart}
-                                onOpenProduct={openProductDetailPage}
-                                onOpenAiScan={(preset) => openMoraAiPage(preset)}
-                                onConsultScanWithExpert={(scanLabel) =>
-                                    openExpertChatPage(experts[0], scanLabel)
-                                }
-                                onNavigatePath={navigateToPath}
-                            />
+                        ) : activePage === 'orders' || activePage === 'profile' ? (
+                            currentUser && hasValidToken ? (
+                                <UserOrdersPage
+                                    currentUser={currentUser}
+                                    orders={userOrders}
+                                    aiHistory={aiHistory}
+                                    allProducts={publicProducts}
+                                    wishlistIds={wishlistIds}
+                                    savedAddresses={userAddresses}
+                                    preferredShipping={preferredShipping}
+                                    initialTab={activePage === 'profile' ? 'profile' : 'orders'}
+                                    onSaveAddress={handleSaveAddress}
+                                    onDeleteAddress={handleDeleteAddress}
+                                    onSetDefaultAddress={handleSetDefaultAddress}
+                                    onChangePreferredShipping={handleChangePreferredShipping}
+                                    onPayOrder={handlePayOrder}
+                                    onCompleteStoreOrder={handleCompleteStoreOrder}
+                                    onSubmitDispute={handleSubmitDispute}
+                                    onToggleWishlist={handleToggleWishlist}
+                                    onAddToCart={handleAddToCart}
+                                    onOpenProduct={openProductDetailPage}
+                                    onOpenAiScan={(preset) => openMoraAiPage(preset)}
+                                    onConsultScanWithExpert={(scanLabel) =>
+                                        openExpertChatPage(experts[0], scanLabel)
+                                    }
+                                    onOrderUpdated={(updatedOrder) => {
+                                        setUserOrders((prev) =>
+                                            prev.map((o) =>
+                                                o.orderNumber === updatedOrder.orderNumber ? updatedOrder : o
+                                            )
+                                        );
+                                        refreshNotifications();
+                                    }}
+                                    onNotifyToast={showAuthToast}
+                                    onNavigatePath={navigateToPath}
+                                />
+                            ) : (
+                                <LoginPage
+                                    isAdminRoute={false}
+                                    routeNotice={
+                                        authGuardNotice ||
+                                        'Silakan login terlebih dahulu untuk mengakses riwayat pesanan dan profil.'
+                                    }
+                                    onNavigatePath={(targetPath) => {
+                                        if (targetPath === '/login' || targetPath === '/register') {
+                                            setPostLoginPath(activePage === 'profile' ? '/profile' : '/orders');
+                                        }
+                                        navigateToPath(targetPath);
+                                    }}
+                                    onLoginSuccess={handleLoginSuccess}
+                                />
+                            )
                         ) : activePage === 'experts' ? (
                             <ExpertsPage
                                 experts={experts}
@@ -1544,12 +1827,12 @@ export default function App() {
                                                 {role.id === 'user'
                                                     ? 'User'
                                                     : role.id === 'seller'
-                                                      ? 'Penjual'
-                                                      : role.id === 'medicine_seller'
-                                                        ? 'Penjual Obat'
-                                                        : role.id === 'expert'
-                                                          ? 'Ahli Pakar'
-                                                          : 'Admin'}
+                                                        ? 'Penjual'
+                                                        : role.id === 'medicine_seller'
+                                                            ? 'Penjual Obat'
+                                                            : role.id === 'expert'
+                                                                ? 'Ahli Pakar'
+                                                                : 'Admin'}
                                             </button>
                                         ))}
                                     </div>
@@ -1692,6 +1975,16 @@ export default function App() {
                                 type="button"
                                 onClick={() => {
                                     setAccountSheetOpen(false);
+                                    navigateToPath('/profile');
+                                }}
+                                className="min-h-[42px] w-full rounded-xl border border-[#E5E5E5] px-4 text-[13px] font-medium text-[#111111]"
+                            >
+                                Profil &amp; Alamat Pengiriman
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setAccountSheetOpen(false);
                                     navigateToPath('/orders');
                                 }}
                                 className="min-h-[42px] w-full rounded-xl border border-[#E5E5E5] px-4 text-[13px] font-medium text-[#111111]"
@@ -1772,6 +2065,54 @@ export default function App() {
                     }}
                 >
                     <ProductVisual type={flyEffect.visual} className="h-full w-full" />
+                </div>
+            )}
+
+            {/* Auth Login & Logout Toast Notification */}
+            {authToast && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="fixed inset-x-4 bottom-20 z-[60] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[#E5E5E5] bg-[#111111] p-3 text-white shadow-[0_10px_30px_rgba(17,17,17,0.22)] md:inset-x-auto md:right-6 md:bottom-6 md:w-[360px]"
+                >
+                    <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white">
+                            {authToast.icon === 'check' ? (
+                                <CheckIcon className="h-5 w-5" />
+                            ) : (
+                                <UserIcon className="h-5 w-5" />
+                            )}
+                        </div>
+                        <div className="min-w-0">
+                            <p className="truncate text-[12.5px] font-semibold text-white">
+                                {authToast.title}
+                            </p>
+                            <p className="truncate text-[11px] text-[#D4D4D8]">{authToast.subtitle}</p>
+                        </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        {authToast.actionLabel && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const nextPath = authToast.actionPath;
+                                    setAuthToast(null);
+                                    if (nextPath) navigateToPath(nextPath);
+                                }}
+                                className="rounded-full bg-white px-3 py-1.5 text-[11px] font-semibold text-[#111111] hover:bg-[#EAECEF]"
+                            >
+                                {authToast.actionLabel}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setAuthToast(null)}
+                            aria-label="Tutup notifikasi"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#D4D4D8] hover:text-white"
+                        >
+                            <CloseIcon className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
                 </div>
             )}
 

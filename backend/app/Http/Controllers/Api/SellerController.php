@@ -16,6 +16,7 @@ use App\Models\MedicineDetail;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\StoreOrder;
+use App\Models\StorePayout;
 use App\Notifications\PlatformStatusNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,9 +57,24 @@ class SellerController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        $paidRevenue = $orders
-            ->filter(fn (StoreOrder $so) => $so->order?->payment_status === PaymentStatus::Paid && $so->status !== OrderStatus::Cancelled)
-            ->sum('subtotal');
+        $paidOrders = $orders->filter(
+            fn (StoreOrder $so) => $so->order?->payment_status === PaymentStatus::Paid && $so->status !== OrderStatus::Cancelled
+        );
+
+        $paidRevenue = (int) $paidOrders->sum(fn (StoreOrder $so) => (int) $so->subtotal + (int) $so->shipping_cost);
+
+        $escrowHeldAmount = (int) $paidOrders
+            ->filter(fn (StoreOrder $so) => $so->status !== OrderStatus::Completed)
+            ->sum(fn (StoreOrder $so) => (int) $so->subtotal + (int) $so->shipping_cost);
+
+        $payouts = StorePayout::query()
+            ->where('store_id', $store->id)
+            ->with(['storeOrder:id,order_id,invoice_code', 'storeOrder.order:id,order_number'])
+            ->orderByDesc('created_at')
+            ->get();
+
+        $pendingPayoutAmount = (int) $payouts->where('status', 'pending')->sum('amount');
+        $disbursedPayoutAmount = (int) $payouts->where('status', 'processed')->sum('amount');
 
         $pendingMedicinesCount = $products
             ->filter(fn (Product $p) => $p->is_medicine && $p->medicineDetail?->approval_status === ApprovalStatus::Pending)
@@ -78,21 +94,40 @@ class SellerController extends Controller
                     'verificationStatus' => $store->verification_status->value,
                     'rejectionReason' => $store->rejection_reason,
                     'isActive' => $store->is_active,
+                    'bankName' => $store->payout_bank_name ?: 'BCA',
+                    'bankAccount' => $store->payout_account_number ?: '',
+                    'bankHolder' => $store->payout_account_holder ?: ($request->user()->name ?? $store->name),
                 ],
                 'metrics' => [
                     'totalProducts' => $products->count(),
                     'pendingMedicines' => $pendingMedicinesCount,
                     'totalOrders' => $orders->count(),
                     'paidRevenue' => $paidRevenue,
+                    'escrowHeldAmount' => $escrowHeldAmount,
+                    'pendingPayoutAmount' => $pendingPayoutAmount,
+                    'disbursedPayoutAmount' => $disbursedPayoutAmount,
                 ],
                 'products' => ProductResource::collection($products),
                 'orders' => StoreOrderResource::collection($orders),
+                'payouts' => $payouts->map(fn (StorePayout $payout) => [
+                    'id' => $payout->id,
+                    'storeOrderId' => $payout->store_order_id,
+                    'invoiceCode' => $payout->storeOrder?->invoice_code,
+                    'orderNumber' => $payout->storeOrder?->order?->order_number,
+                    'amount' => $payout->amount,
+                    'bankName' => $payout->bank_name,
+                    'accountNumber' => $payout->account_number,
+                    'accountHolder' => $payout->account_holder,
+                    'status' => $payout->status,
+                    'processedAt' => $payout->processed_at?->toIso8601String(),
+                    'createdAt' => $payout->created_at?->toIso8601String(),
+                ])->values()->all(),
             ],
         ]);
     }
 
     /**
-     * Update store profile details or resubmit verification documents.
+     * Update store profile details, bank payout settings, or resubmit verification documents.
      */
     public function updateStore(Request $request): JsonResponse
     {
@@ -109,6 +144,9 @@ class SellerController extends Controller
             'main_category' => ['nullable', 'string', 'max:60'],
             'license_number' => ['nullable', 'string', 'max:100'],
             'vet_supervisor_name' => ['nullable', 'string', 'max:120'],
+            'payout_bank_name' => ['nullable', 'string', 'max:60'],
+            'payout_account_number' => ['nullable', 'string', 'max:60'],
+            'payout_account_holder' => ['nullable', 'string', 'max:120'],
             'verification_document' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ]);
 
@@ -122,8 +160,32 @@ class SellerController extends Controller
 
         $store->update($validated);
 
+        if (
+            array_key_exists('payout_bank_name', $validated)
+            || array_key_exists('payout_account_number', $validated)
+            || array_key_exists('payout_account_holder', $validated)
+        ) {
+            StorePayout::query()
+                ->where('store_id', $store->id)
+                ->where('status', 'pending')
+                ->update([
+                    'bank_name' => $store->payout_bank_name ?: 'BCA',
+                    'account_number' => $store->payout_account_number ?: 'Belum diatur toko',
+                    'account_holder' => $store->payout_account_holder ?: ($request->user()->name ?? $store->name),
+                ]);
+        }
+
+        $fresh = $store->fresh();
+
         return response()->json([
-            'data' => $store->fresh(),
+            'data' => [
+                'id' => $fresh->id,
+                'name' => $fresh->name,
+                'city' => $fresh->city,
+                'bankName' => $fresh->payout_bank_name ?: 'BCA',
+                'bankAccount' => $fresh->payout_account_number ?: '',
+                'bankHolder' => $fresh->payout_account_holder ?: ($request->user()->name ?? $fresh->name),
+            ],
             'message' => 'Profil toko berhasil diperbarui.',
         ]);
     }
@@ -329,7 +391,15 @@ class SellerController extends Controller
         }
 
         $storeOrder->update(['status' => OrderStatus::Processing]);
-        $storeOrder->load(['order', 'store:id,name,type', 'items.product:id,visual_key']);
+        $storeOrder->load(['order.user', 'store:id,name,type', 'items.product:id,visual_key']);
+
+        $storeName = $storeOrder->store?->name ?? 'Penjual';
+        $storeOrder->order?->user?->notify(new PlatformStatusNotification(
+            title: 'Pesanan Sedang Dikemas',
+            message: "Sub-pesanan {$storeOrder->invoice_code} sedang disiapkan oleh {$storeName}.",
+            category: 'order',
+            meta: ['store_order_id' => $storeOrder->id],
+        ));
 
         return response()->json([
             'data' => new StoreOrderResource($storeOrder),

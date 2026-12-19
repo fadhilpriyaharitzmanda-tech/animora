@@ -211,7 +211,7 @@ class CreateMultiStoreOrderAction
             }
 
             return $order->load([
-                'storeOrders.store:id,name,type',
+                'storeOrders.store:id,user_id,name,type',
                 'storeOrders.items.product:id,visual_key,category_id,pet_type_id',
                 'storeOrders.items.product.category:id,name',
                 'storeOrders.items.product.petType:id,name',

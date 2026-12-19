@@ -50,6 +50,7 @@ export default function ExpertDashboardPage({
     });
     const [profileNotice, setProfileNotice] = useState('');
     const [hireNotice, setHireNotice] = useState('');
+    const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
     useEffect(() => {
         let active = true;
@@ -302,30 +303,32 @@ export default function ExpertDashboardPage({
                     </nav>
                 </div>
 
-                <div className="border-t border-[#E5E5E5] pt-4">
-                    <div className="flex items-center justify-between gap-2 px-1">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
-                                <UserIcon className="h-4 w-4" />
-                            </span>
-                            <div className="min-w-0">
-                                <p className="truncate text-[12.5px] font-semibold text-[#111111]">{profile.name}</p>
-                                <p className="truncate font-mono text-[10.5px] text-[#595959]">{profile.licenseNumber}</p>
-                            </div>
+                <div className="space-y-2.5 border-t border-[#E5E5E5] pt-4">
+                    <button
+                        type="button"
+                        onClick={() => onNavigatePath('/')}
+                        className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl border border-[#E5E5E5] bg-white px-3 text-[12px] font-semibold text-[#111111] transition-colors hover:border-[#111111]"
+                    >
+                        <ArrowLeftIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Kembali ke Landing Page</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setActiveSection('profile');
+                            setMobileMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left transition-colors hover:bg-[#EAECEF]/70"
+                    >
+                        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
+                            <UserIcon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="truncate text-[12.5px] font-semibold text-[#111111]">{profile.name}</p>
+                            <p className="truncate text-[11px] text-[#595959]">Profil &amp; Akun Pakar</p>
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (onLogout) onLogout();
-                                onNavigatePath('/');
-                            }}
-                            title="Keluar ke Beranda"
-                            aria-label="Keluar dari akun pakar"
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#595959] hover:bg-[#EAECEF] hover:text-[#111111]"
-                        >
-                            <ArrowLeftIcon className="h-4 w-4" />
-                        </button>
-                    </div>
+                    </button>
                 </div>
             </aside>
 
@@ -354,6 +357,15 @@ export default function ExpertDashboardPage({
                     </div>
 
                     <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => onNavigatePath('/')}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#E5E5E5] bg-white px-3 text-[12px] font-medium text-[#111111] hover:border-[#111111]"
+                        >
+                            <ArrowLeftIcon className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Landing Page</span>
+                            <span className="sm:hidden">Beranda</span>
+                        </button>
                         <button
                             type="button"
                             onClick={() => onNavigatePath('/pakar')}
@@ -829,11 +841,67 @@ export default function ExpertDashboardPage({
                                 >
                                     Simpan Perubahan Profil
                                 </button>
+
+                                <div className="border-t border-[#EAEAEA] pt-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <p className="text-[13px] font-semibold text-[#111111]">Sesi Akun Pakar</p>
+                                            <p className="text-[12px] text-[#595959]">
+                                                Keluar dari dashboard pakar saat selesai menangani konsultasi.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setLogoutConfirmOpen(true)}
+                                            className="min-h-[40px] rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 text-[12.5px] font-semibold text-[#991B1B] transition-colors hover:bg-[#FEE2E2]"
+                                        >
+                                            Keluar dari Akun
+                                        </button>
+                                    </div>
+                                </div>
                             </form>
                         </section>
                     )}
                 </main>
             </div>
+
+            {logoutConfirmOpen && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Konfirmasi Keluar Akun Pakar"
+                    className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4"
+                >
+                    <div className="w-full max-w-sm space-y-4 rounded-2xl border border-[#E5E5E5] bg-white p-6 shadow-xl">
+                        <div>
+                            <h2 className="text-[17px] font-bold text-[#111111]">Yakin mau keluar dari akun?</h2>
+                            <p className="mt-1.5 text-[13px] leading-relaxed text-[#595959]">
+                                Anda akan keluar dari dashboard Ahli Pakar dan perlu login kembali untuk membalas konsultasi.
+                            </p>
+                        </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => setLogoutConfirmOpen(false)}
+                                className="min-h-[40px] rounded-xl border border-[#E5E5E5] bg-white px-4 text-[12.5px] font-medium text-[#111111] hover:border-[#111111]"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setLogoutConfirmOpen(false);
+                                    if (onLogout) onLogout();
+                                    onNavigatePath('/');
+                                }}
+                                className="min-h-[40px] rounded-xl bg-[#991B1B] px-5 text-[12.5px] font-semibold text-white hover:bg-[#7F1D1D]"
+                            >
+                                Ya, Keluar Akun
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

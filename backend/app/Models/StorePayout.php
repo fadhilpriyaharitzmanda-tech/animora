@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'recipient_user_id',
     'store_id',
+    'store_order_id',
     'recipient_name_snapshot',
     'role_label_snapshot',
     'amount',
@@ -52,6 +53,16 @@ class StorePayout extends Model
     public function store(): BelongsTo
     {
         return $this->belongsTo(Store::class);
+    }
+
+    /**
+     * Get the originating store sub-order for this escrow payout if applicable.
+     *
+     * @return BelongsTo<StoreOrder, $this>
+     */
+    public function storeOrder(): BelongsTo
+    {
+        return $this->belongsTo(StoreOrder::class);
     }
 
     /**
