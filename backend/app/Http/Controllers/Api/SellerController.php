@@ -18,6 +18,7 @@ use App\Models\Store;
 use App\Models\StoreOrder;
 use App\Models\StorePayout;
 use App\Notifications\PlatformStatusNotification;
+use App\Services\CatalogCacheService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +30,7 @@ class SellerController extends Controller
     /**
      * Return merchant store dashboard metrics, verification state, products, and sub-orders.
      */
-    public function dashboard(Request $request): JsonResponse
+    public function dashboard(Request $request, CatalogCacheService $cache): JsonResponse
     {
         /** @var Store|null $store */
         $store = $request->user()->store()->first();
@@ -40,22 +41,36 @@ class SellerController extends Controller
 
         $products = Product::query()
             ->where('store_id', $store->id)
-            ->with(['store:id,name,type,verification_status,is_active', 'category:id,name', 'petType:id,name', 'medicineDetail'])
+            ->with('medicineDetail')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
+
+        $products->each(fn (Product $product) => $product->setRelation('store', $store));
+        $cache->attachCategoryAndPetType($products);
 
         $orders = StoreOrder::query()
             ->where('store_id', $store->id)
             ->with([
                 'order:id,order_number,payment_status,shipping_recipient_name,shipping_city',
-                'store:id,name,type',
                 'items.product:id,visual_key,category_id,pet_type_id',
-                'items.product.petType:id,name',
             ])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
+
+        $petTypesById = $cache->getPetTypes()->keyBy('id');
+        $orders->each(function (StoreOrder $storeOrder) use ($store, $petTypesById): void {
+            $storeOrder->setRelation('store', $store);
+            $storeOrder->items->each(function ($item) use ($petTypesById): void {
+                if ($item->product) {
+                    $item->product->setRelation(
+                        'petType',
+                        $item->product->pet_type_id ? $petTypesById->get($item->product->pet_type_id) : null,
+                    );
+                }
+            });
+        });
 
         $paidOrders = $orders->filter(
             fn (StoreOrder $so) => $so->order?->payment_status === PaymentStatus::Paid && $so->status !== OrderStatus::Cancelled
@@ -129,7 +144,7 @@ class SellerController extends Controller
     /**
      * Update store profile details, bank payout settings, or resubmit verification documents.
      */
-    public function updateStore(Request $request): JsonResponse
+    public function updateStore(Request $request, CatalogCacheService $cache): JsonResponse
     {
         /** @var Store|null $store */
         $store = $request->user()->store()->first();
@@ -176,6 +191,7 @@ class SellerController extends Controller
         }
 
         $fresh = $store->fresh();
+        $cache->forgetProducts();
 
         return response()->json([
             'data' => [
@@ -216,7 +232,7 @@ class SellerController extends Controller
     /**
      * Create a new general or doctor-labeled medicine product enforcing zero-trust RBAC policies.
      */
-    public function storeProduct(StoreProductRequest $request): JsonResponse
+    public function storeProduct(StoreProductRequest $request, CatalogCacheService $cache): JsonResponse
     {
         Gate::authorize('create', Product::class);
 
@@ -285,6 +301,8 @@ class SellerController extends Controller
             return $product->load(['store', 'category', 'petType', 'medicineDetail']);
         });
 
+        $cache->forgetProducts();
+
         return response()->json([
             'data' => new ProductResource($product),
             'message' => $isMedicine
@@ -296,7 +314,7 @@ class SellerController extends Controller
     /**
      * Update an existing store product while blocking unauthorized medicine escalation.
      */
-    public function updateProduct(Request $request, Product $product): JsonResponse
+    public function updateProduct(Request $request, Product $product, CatalogCacheService $cache): JsonResponse
     {
         Gate::authorize('update', $product);
 
@@ -326,6 +344,7 @@ class SellerController extends Controller
 
         $product->update($validated);
         $product->load(['store', 'category', 'petType', 'medicineDetail']);
+        $cache->forgetProducts();
 
         return response()->json([
             'data' => new ProductResource($product),
@@ -336,11 +355,12 @@ class SellerController extends Controller
     /**
      * Soft delete a product owned by the merchant store.
      */
-    public function destroyProduct(Product $product): JsonResponse
+    public function destroyProduct(Product $product, CatalogCacheService $cache): JsonResponse
     {
         Gate::authorize('delete', $product);
 
         $product->delete();
+        $cache->forgetProducts();
 
         return response()->json([
             'message' => 'Produk berhasil dihapus dari toko.',

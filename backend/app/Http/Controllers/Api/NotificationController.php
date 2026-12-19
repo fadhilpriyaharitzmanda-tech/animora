@@ -3,17 +3,19 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class NotificationController extends Controller
 {
     /**
-     * List notifications belonging to the authenticated user.
+     * Build the standardized notifications list and unread counter for a user.
+     *
+     * @return array{items: array<int, array<string, mixed>>, unreadCount: int}
      */
-    public function index(Request $request): JsonResponse
+    public function buildPayload(User $user): array
     {
-        $user = $request->user();
         $items = $user->notifications()->latest()->limit(50)->get()->map(fn ($notification) => [
             'id' => $notification->id,
             'type' => $notification->type,
@@ -22,10 +24,23 @@ class NotificationController extends Controller
             'createdAt' => $notification->created_at?->toIso8601String(),
         ])->values()->all();
 
+        return [
+            'items' => $items,
+            'unreadCount' => $user->unreadNotifications()->count(),
+        ];
+    }
+
+    /**
+     * List notifications belonging to the authenticated user.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $payload = $this->buildPayload($request->user());
+
         return response()->json([
-            'data' => $items,
+            'data' => $payload['items'],
             'meta' => [
-                'unreadCount' => $user->unreadNotifications()->count(),
+                'unreadCount' => $payload['unreadCount'],
             ],
         ]);
     }

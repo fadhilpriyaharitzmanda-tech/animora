@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 
 class VerificationAuditService
 {
+    public function __construct(private readonly CatalogCacheService $catalogCache) {}
+
     /**
      * Record Admin approval or rejection decision for a pharmacy/general store.
      */
@@ -23,7 +25,7 @@ class VerificationAuditService
         VerificationStatus $status,
         ?string $note = null,
     ): Store {
-        return DB::transaction(function () use ($store, $admin, $status, $note): Store {
+        $updated = DB::transaction(function () use ($store, $admin, $status, $note): Store {
             $isApproved = $status === VerificationStatus::Verified;
 
             $store->update([
@@ -53,6 +55,10 @@ class VerificationAuditService
 
             return $store->fresh(['owner']);
         });
+
+        $this->catalogCache->forgetProducts();
+
+        return $updated;
     }
 
     /**
@@ -64,7 +70,7 @@ class VerificationAuditService
         ApprovalStatus $status,
         ?string $note = null,
     ): MedicineDetail {
-        return DB::transaction(function () use ($detail, $admin, $status, $note): MedicineDetail {
+        $updated = DB::transaction(function () use ($detail, $admin, $status, $note): MedicineDetail {
             $isApproved = $status === ApprovalStatus::Approved;
 
             $detail->update([
@@ -95,6 +101,10 @@ class VerificationAuditService
 
             return $detail->fresh(['product.store']);
         });
+
+        $this->catalogCache->forgetProducts();
+
+        return $updated;
     }
 
     /**
@@ -106,7 +116,7 @@ class VerificationAuditService
         VerificationStatus $status,
         ?string $note = null,
     ): ExpertProfile {
-        return DB::transaction(function () use ($expertProfile, $admin, $status, $note): ExpertProfile {
+        $updated = DB::transaction(function () use ($expertProfile, $admin, $status, $note): ExpertProfile {
             $isApproved = $status === VerificationStatus::Verified;
 
             $expertProfile->update([
@@ -136,5 +146,9 @@ class VerificationAuditService
 
             return $expertProfile->fresh(['user']);
         });
+
+        $this->catalogCache->forgetExperts();
+
+        return $updated;
     }
 }

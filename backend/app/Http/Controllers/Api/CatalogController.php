@@ -11,7 +11,6 @@ use App\Http\Resources\EducationArticleResource;
 use App\Http\Resources\ExpertResource;
 use App\Http\Resources\ProductResource;
 use App\Models\AiDiagnosis;
-use App\Models\Category;
 use App\Models\EducationArticle;
 use App\Models\ExpertProfile;
 use App\Models\ExpertReview;
@@ -19,6 +18,7 @@ use App\Models\PetType;
 use App\Models\Product;
 use App\Models\ProductReview;
 use App\Services\AiVisionService;
+use App\Services\CatalogCacheService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,29 +40,29 @@ class CatalogController extends Controller
     }
 
     /**
+     * Return all public catalog landing data in one bundled response.
+     */
+    public function bootstrap(CatalogCacheService $cache): JsonResponse
+    {
+        return response()->json([
+            'data' => $cache->getBootstrapPayload(),
+        ]);
+    }
+
+    /**
      * Return filter master options (categories, pet types, and seller types).
      */
-    public function filters(): JsonResponse
+    public function filters(CatalogCacheService $cache): JsonResponse
     {
-        $categories = Category::query()->orderBy('sort_order')->get(['id', 'name', 'slug', 'is_medicine_category']);
-        $petTypes = PetType::query()->orderBy('sort_order')->get(['id', 'name', 'slug']);
-
         return response()->json([
-            'data' => [
-                'categories' => $categories,
-                'petTypes' => $petTypes,
-                'sellerTypes' => [
-                    StoreType::General->label(),
-                    StoreType::Medicine->label(),
-                ],
-            ],
+            'data' => $cache->getFilters(),
         ]);
     }
 
     /**
      * Return published products from the database matching optional catalog filters.
      */
-    public function products(Request $request): JsonResponse
+    public function products(Request $request, CatalogCacheService $cache): JsonResponse
     {
         $search = mb_strtolower(trim((string) $request->query('search', '')));
         $category = trim((string) $request->query('category', ''));
@@ -70,6 +70,24 @@ class CatalogController extends Controller
         $sellerType = trim((string) $request->query('seller_type', ''));
         $onlyNew = filter_var($request->query('only_new', false), FILTER_VALIDATE_BOOLEAN);
         $maxPrice = $request->query('max_price');
+
+        if (
+            $search === '' &&
+            $category === '' &&
+            $petType === '' &&
+            $sellerType === '' &&
+            ! $onlyNew &&
+            ($maxPrice === null || ! is_numeric($maxPrice))
+        ) {
+            $cachedProducts = $cache->getPublishedProducts();
+
+            return response()->json([
+                'data' => $cachedProducts,
+                'meta' => [
+                    'total' => count($cachedProducts),
+                ],
+            ]);
+        }
 
         $query = Product::query()
             ->publishedForCatalog()
@@ -145,7 +163,7 @@ class CatalogController extends Controller
     /**
      * Store a review for a published product and recalculate rating metrics.
      */
-    public function storeProductReview(Request $request, string $slug): JsonResponse
+    public function storeProductReview(Request $request, string $slug, CatalogCacheService $cache): JsonResponse
     {
         $product = Product::query()->publishedForCatalog()->where('slug', $slug)->first();
 
@@ -178,6 +196,7 @@ class CatalogController extends Controller
         ]);
 
         $review->load('user:id,name');
+        $cache->forgetProducts();
 
         return response()->json([
             'data' => [
@@ -194,10 +213,16 @@ class CatalogController extends Controller
     /**
      * Return verified pet experts available in the directory.
      */
-    public function experts(Request $request): JsonResponse
+    public function experts(Request $request, CatalogCacheService $cache): JsonResponse
     {
         $specialtyCategory = trim((string) $request->query('specialty_category', ''));
         $petType = trim((string) $request->query('pet_type', ''));
+
+        if ($specialtyCategory === '' && $petType === '') {
+            return response()->json([
+                'data' => $cache->getVerifiedExperts(),
+            ]);
+        }
 
         $query = ExpertProfile::query()
             ->verified()
@@ -238,7 +263,7 @@ class CatalogController extends Controller
     /**
      * Store a review for a verified pet expert.
      */
-    public function storeExpertReview(Request $request, ExpertProfile $expertProfile): JsonResponse
+    public function storeExpertReview(Request $request, ExpertProfile $expertProfile, CatalogCacheService $cache): JsonResponse
     {
         if ($expertProfile->verification_status !== VerificationStatus::Verified) {
             return response()->json(['message' => 'Profil Ahli Pakar tidak ditemukan.'], 404);
@@ -271,6 +296,7 @@ class CatalogController extends Controller
         ]);
 
         $review->load('user:id,name');
+        $cache->forgetExperts();
 
         return response()->json([
             'data' => [
@@ -406,9 +432,15 @@ class CatalogController extends Controller
     /**
      * List published education articles and community discussion topics.
      */
-    public function articles(Request $request): JsonResponse
+    public function articles(Request $request, CatalogCacheService $cache): JsonResponse
     {
         $category = trim((string) $request->query('category', ''));
+
+        if ($category === '') {
+            return response()->json([
+                'data' => $cache->getPublishedArticles(),
+            ]);
+        }
 
         $query = EducationArticle::query()
             ->with([
@@ -459,7 +491,7 @@ class CatalogController extends Controller
     /**
      * Create a new education article or community discussion topic.
      */
-    public function storeArticle(Request $request): JsonResponse
+    public function storeArticle(Request $request, CatalogCacheService $cache): JsonResponse
     {
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:180'],
@@ -491,6 +523,7 @@ class CatalogController extends Controller
         ]);
 
         $article->load(['author:id,name', 'petType:id,name', 'relatedProducts:id', 'comments']);
+        $cache->forgetArticles();
 
         return response()->json([
             'data' => new EducationArticleResource($article),
@@ -500,7 +533,7 @@ class CatalogController extends Controller
     /**
      * Store a community discussion comment on an education article.
      */
-    public function storeArticleComment(Request $request, string $slug): JsonResponse
+    public function storeArticleComment(Request $request, string $slug, CatalogCacheService $cache): JsonResponse
     {
         $validated = $request->validate([
             'text' => ['required', 'string', 'max:1000'],
@@ -523,6 +556,7 @@ class CatalogController extends Controller
             'author_role_snapshot' => $roleLabel,
             'body' => $validated['text'],
         ]);
+        $cache->forgetArticles();
 
         return response()->json([
             'data' => [

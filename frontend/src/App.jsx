@@ -22,18 +22,13 @@ import {
     deleteAddressApi,
     deleteAiDiagnosisApi,
     fetchAdminDashboardApi,
-    fetchAiQuotaApi,
-    fetchArticles,
-    fetchCatalogFilters,
+    fetchCatalogBootstrapApi,
     fetchExperts,
-    fetchMeApi,
     fetchMyAddressesApi,
-    fetchMyAiHistoryApi,
-    fetchMyCartApi,
     fetchMyOrdersApi,
-    fetchMyWishlistsApi,
     fetchNotificationsApi,
     fetchProducts,
+    fetchWorkspaceApi,
     getCachedAddresses,
     getStoredAuthSession,
     hasAuthToken,
@@ -381,87 +376,95 @@ export default function App() {
         }
     }, [activePage]);
 
-    const hydrateUserWorkspace = async (user) => {
-        if (!user || !hasAuthToken()) return;
-
-        const [ordRes, addrRes, aiRes, quotaRes, wishRes, cartRes, notifRes] = await Promise.all([
-            fetchMyOrdersApi(),
-            fetchMyAddressesApi(),
-            fetchMyAiHistoryApi(),
-            fetchAiQuotaApi(),
-            fetchMyWishlistsApi(),
-            fetchMyCartApi(),
-            fetchNotificationsApi(),
-        ]);
-
-        if (ordRes.source === 'api') setUserOrders(ordRes.data);
-        if (addrRes.source === 'api' && Array.isArray(addrRes.data)) {
-            setUserAddresses(addrRes.data);
-            if (user.id) saveCachedAddresses(user.id, addrRes.data);
+    const applyAdminDashboardData = (adminData) => {
+        if (!adminData) return;
+        setAdminQueues({
+            stores: adminData.stores,
+            medicines: adminData.medicines,
+            experts: adminData.experts,
+            disputes: adminData.disputes,
+            payouts: adminData.payouts,
+            escrowOrders: adminData.escrowOrders || [],
+            escrowSummary: adminData.escrowSummary || null,
+        });
+        setAdminMasters({
+            categories: adminData.categories || [],
+            petTypes: adminData.petTypes || [],
+        });
+        if (Array.isArray(adminData.products) && adminData.products.length > 0) {
+            setProducts(adminData.products);
         }
-        if (aiRes.source === 'api') setAiHistory(aiRes.data);
-        if (quotaRes?.ok && quotaRes.data) setAiQuota(quotaRes.data);
-        if (wishRes.source === 'api' && Array.isArray(wishRes.data)) setWishlistIds(wishRes.data);
-        if (cartRes.source === 'api' && Array.isArray(cartRes.data)) setCartItems(cartRes.data);
-        if (notifRes.source === 'api') {
-            setNotifications(notifRes.data);
-            setUnreadNotificationsCount(notifRes.unreadCount || 0);
+    };
+
+    const applyWorkspaceData = async (workspace, fallbackRole = '') => {
+        if (!workspace) return;
+        if (Array.isArray(workspace.orders)) setUserOrders(workspace.orders);
+        if (Array.isArray(workspace.addresses)) {
+            setUserAddresses(workspace.addresses);
+            if (workspace.user?.id) saveCachedAddresses(workspace.user.id, workspace.addresses);
+        }
+        if (Array.isArray(workspace.aiHistory)) setAiHistory(workspace.aiHistory);
+        if (workspace.aiQuota) setAiQuota(workspace.aiQuota);
+        if (Array.isArray(workspace.wishlistIds)) setWishlistIds(workspace.wishlistIds);
+        if (Array.isArray(workspace.cart)) setCartItems(workspace.cart);
+        if (Array.isArray(workspace.notifications)) {
+            setNotifications(workspace.notifications);
+            setUnreadNotificationsCount(workspace.unreadNotificationsCount || 0);
         }
 
-        if (user.role === 'admin') {
+        const effectiveRole = workspace.user?.role || fallbackRole;
+        if (workspace.admin) {
+            applyAdminDashboardData(workspace.admin);
+        } else if (effectiveRole === 'admin') {
             const adminRes = await fetchAdminDashboardApi();
             if (adminRes.ok && adminRes.data) {
-                setAdminQueues({
-                    stores: adminRes.data.stores,
-                    medicines: adminRes.data.medicines,
-                    experts: adminRes.data.experts,
-                    disputes: adminRes.data.disputes,
-                    payouts: adminRes.data.payouts,
-                    escrowOrders: adminRes.data.escrowOrders || [],
-                    escrowSummary: adminRes.data.escrowSummary || null,
-                });
-                setAdminMasters({
-                    categories: adminRes.data.categories || [],
-                    petTypes: adminRes.data.petTypes || [],
-                });
-                if (Array.isArray(adminRes.data.products) && adminRes.data.products.length > 0) {
-                    setProducts(adminRes.data.products);
-                }
+                applyAdminDashboardData(adminRes.data);
             }
         }
     };
 
+    const hydrateUserWorkspace = async (user) => {
+        if (!user || !hasAuthToken()) return null;
+
+        const wsRes = await fetchWorkspaceApi({ includeAdmin: user.role === 'admin' });
+        if (!wsRes.ok || !wsRes.data) {
+            return wsRes;
+        }
+        if (wsRes.data.user) {
+            setCurrentUser(wsRes.data.user);
+        }
+        await applyWorkspaceData(wsRes.data, user.role);
+        return wsRes;
+    };
+
     useEffect(() => {
         let active = true;
-        Promise.all([fetchProducts(), fetchExperts(), fetchArticles(), fetchCatalogFilters()]).then(
-            ([prodRes, expRes, artRes, filterRes]) => {
-                if (!active) return;
-                setProducts(prodRes.data);
-                setExperts(expRes.data);
-                setArticles(artRes.data);
-                if (filterRes.data) {
-                    setCatalogFilters(filterRes.data);
-                }
-                setApiSource(prodRes.source);
+        fetchCatalogBootstrapApi().then((bootRes) => {
+            if (!active) return;
+            setProducts(bootRes.products);
+            setExperts(bootRes.experts);
+            setArticles(bootRes.articles);
+            if (bootRes.filters) {
+                setCatalogFilters(bootRes.filters);
             }
-        );
+            setApiSource(bootRes.source);
+        });
 
         const stored = getStoredAuthSession();
         if (stored.user && stored.token) {
-            fetchMeApi().then((meRes) => {
+            fetchWorkspaceApi({ includeAdmin: stored.user.role === 'admin' }).then((wsRes) => {
                 if (!active) return;
-                if (!meRes.ok && meRes.status === 401) {
+                if (!wsRes.ok && wsRes.status === 401) {
                     clearAuthSession();
                     setCurrentUser(null);
                     setNotifications([]);
                     setUnreadNotificationsCount(0);
                     return;
                 }
-                const liveUser = meRes.ok && meRes.data ? meRes.data : stored.user;
-                if (meRes.ok && meRes.data) {
-                    setCurrentUser(meRes.data);
+                if (wsRes.ok && wsRes.data) {
+                    setCurrentUser(wsRes.data.user);
+                    applyWorkspaceData(wsRes.data, stored.user.role);
                 }
-                hydrateUserWorkspace(liveUser);
             });
         }
 
@@ -743,12 +746,8 @@ export default function App() {
             subtitle: user.email,
         });
         if (!user.id && hasAuthToken()) {
-            fetchMeApi().then((meRes) => {
-                const liveUser = meRes.ok && meRes.data ? meRes.data : user;
-                if (meRes.ok && meRes.data) {
-                    setCurrentUser(meRes.data);
-                }
-                hydrateUserWorkspace(liveUser);
+            hydrateUserWorkspace(user).then((wsRes) => {
+                const liveUser = wsRes?.ok && wsRes.data?.user ? wsRes.data.user : user;
                 finishAuthRedirect(liveUser.role);
             });
             return;
@@ -824,12 +823,8 @@ export default function App() {
                 title: `Berhasil masuk sebagai ${oauthResult.user.roleLabel}`,
                 subtitle: `${oauthResult.user.email} (Google)`,
             });
-            fetchMeApi().then((meRes) => {
-                const liveUser = meRes.ok && meRes.data ? meRes.data : oauthResult.user;
-                if (meRes.ok && meRes.data) {
-                    setCurrentUser(meRes.data);
-                }
-                hydrateUserWorkspace(liveUser);
+            hydrateUserWorkspace(oauthResult.user).then((wsRes) => {
+                const liveUser = wsRes?.ok && wsRes.data?.user ? wsRes.data.user : oauthResult.user;
                 if (!oauthResult.needsOnboarding) {
                     redirectByRole(liveUser.role);
                 }
@@ -1394,6 +1389,7 @@ export default function App() {
                         allProducts={products}
                         pendingMedicines={adminQueues.medicines}
                         catalogFilters={catalogFilters}
+                        notifications={notifications}
                         currentUser={currentUser}
                         onAddSellerProduct={handleAddSellerProduct}
                         onSubmitMedicineForReview={handleSubmitMedicineForReview}

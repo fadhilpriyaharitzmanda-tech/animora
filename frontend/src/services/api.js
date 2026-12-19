@@ -71,6 +71,31 @@ async function requestJson(path, options = {}) {
     return data;
 }
 
+export async function fetchCatalogBootstrapApi() {
+    try {
+        const payload = await requestJson('/catalog/bootstrap');
+        const data = payload?.data;
+        if (data && Array.isArray(data.products)) {
+            return {
+                products: data.products.length > 0 ? data.products : PRODUCTS,
+                experts: Array.isArray(data.experts) && data.experts.length > 0 ? data.experts : EXPERTS,
+                articles: Array.isArray(data.articles) ? data.articles : EDUCATION_ARTICLES,
+                filters: data.filters || null,
+                source: data.products.length > 0 ? 'api' : 'local',
+            };
+        }
+    } catch {
+        // Fallback to local preview dataset when backend server is offline
+    }
+    return {
+        products: PRODUCTS,
+        experts: EXPERTS,
+        articles: EDUCATION_ARTICLES,
+        filters: null,
+        source: 'local',
+    };
+}
+
 export async function fetchProducts() {
     try {
         const payload = await requestJson('/products');
@@ -376,6 +401,32 @@ export async function fetchMeApi() {
     return { ok: false, status: 0, data: null };
 }
 
+export async function fetchWorkspaceApi({ includeAdmin = false } = {}) {
+    if (!hasAuthToken()) {
+        return { ok: false, status: 401, data: null };
+    }
+    try {
+        const suffix = includeAdmin ? '?include_admin=1' : '';
+        const res = await requestJson(`/workspace${suffix}`);
+        if (res?.data?.user) {
+            saveAuthSession(res.data.user);
+            return {
+                ok: true,
+                status: 200,
+                source: 'api',
+                data: {
+                    ...res.data,
+                    cart: mapCartEntries(res.data.cart),
+                    admin: res.data.admin ? normalizeAdminDashboardData(res.data.admin) : null,
+                },
+            };
+        }
+    } catch (err) {
+        return { ok: false, status: err?.status || 0, message: err?.message || '', data: null };
+    }
+    return { ok: false, status: 0, data: null };
+}
+
 export function hasAuthToken() {
     return Boolean(getStoredAuthSession().token);
 }
@@ -510,6 +561,19 @@ export async function toggleWishlistApi(productId) {
     }
 }
 
+function mapCartEntries(entries) {
+    if (!Array.isArray(entries)) {
+        return [];
+    }
+    return entries
+        .filter((entry) => entry.product)
+        .map((entry) => ({
+            cartItemId: entry.id,
+            product: entry.product,
+            qty: entry.qty,
+        }));
+}
+
 export async function fetchMyCartApi() {
     if (!hasAuthToken()) {
         return { data: null, source: 'local' };
@@ -518,13 +582,7 @@ export async function fetchMyCartApi() {
         const payload = await requestJson('/cart');
         if (Array.isArray(payload?.data)) {
             return {
-                data: payload.data
-                    .filter((entry) => entry.product)
-                    .map((entry) => ({
-                        cartItemId: entry.id,
-                        product: entry.product,
-                        qty: entry.qty,
-                    })),
+                data: mapCartEntries(payload.data),
                 source: 'api',
             };
         }
@@ -1120,43 +1178,44 @@ export async function decideExpertHireApi(consultationId, action, reason = '') {
     }
 }
 
+function normalizeAdminDashboardData(raw) {
+    return {
+        stores: raw?.stores || [],
+        medicines: raw?.medicines || [],
+        experts: raw?.experts || [],
+        disputes: raw?.disputes || [],
+        payouts: raw?.payouts || [],
+        escrowOrders: raw?.escrowOrders || [],
+        escrowSummary: raw?.escrowSummary || {
+            paidHeldTotal: 0,
+            paidHeldCount: 0,
+            pendingPayoutTotal: 0,
+            pendingPayoutCount: 0,
+            processedPayoutTotal: 0,
+        },
+        products: raw?.products || null,
+        categories: raw?.categories || [],
+        petTypes: raw?.petTypes || [],
+    };
+}
+
 export async function fetchAdminDashboardApi() {
     if (!hasAuthToken()) {
         return { ok: false, data: INITIAL_ADMIN_QUEUES, source: 'local' };
     }
     try {
-        const [verRes, trxRes, prodRes, catRes, petRes] = await Promise.all([
-            requestJson('/admin/verifications'),
-            requestJson('/admin/transactions'),
-            requestJson('/admin/products'),
-            requestJson('/admin/categories'),
-            requestJson('/admin/pet-types'),
-        ]);
-        return {
-            ok: true,
-            source: 'api',
-            data: {
-                stores: verRes?.data?.stores || [],
-                medicines: verRes?.data?.medicines || [],
-                experts: verRes?.data?.experts || [],
-                disputes: trxRes?.data?.disputes || [],
-                payouts: trxRes?.data?.payouts || [],
-                escrowOrders: trxRes?.data?.escrowOrders || [],
-                escrowSummary: trxRes?.data?.escrowSummary || {
-                    paidHeldTotal: 0,
-                    paidHeldCount: 0,
-                    pendingPayoutTotal: 0,
-                    pendingPayoutCount: 0,
-                    processedPayoutTotal: 0,
-                },
-                products: prodRes?.data || null,
-                categories: catRes?.data || [],
-                petTypes: petRes?.data || [],
-            },
-        };
+        const res = await requestJson('/admin/dashboard');
+        if (res?.data) {
+            return {
+                ok: true,
+                source: 'api',
+                data: normalizeAdminDashboardData(res.data),
+            };
+        }
     } catch {
-        return { ok: false, data: INITIAL_ADMIN_QUEUES, source: 'local' };
+        // Fallback to local snapshot below
     }
+    return { ok: false, data: INITIAL_ADMIN_QUEUES, source: 'local' };
 }
 
 export async function decideAdminVerificationApi(type, id, status, note = '') {

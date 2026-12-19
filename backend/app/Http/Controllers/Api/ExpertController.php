@@ -10,6 +10,7 @@ use App\Http\Resources\ExpertResource;
 use App\Models\Consultation;
 use App\Models\ExpertProfile;
 use App\Notifications\PlatformStatusNotification;
+use App\Services\CatalogCacheService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -32,7 +33,6 @@ class ExpertController extends Controller
             ->where('expert_profile_id', $profile->id)
             ->with([
                 'user:id,name',
-                'expertProfile.user:id,name',
                 'aiDiagnosis.recommendedProducts',
                 'messages' => fn ($q) => $q->with([
                     'recommendedProduct:id,name,price,is_medicine',
@@ -42,6 +42,8 @@ class ExpertController extends Controller
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->get();
+
+        $consultations->each(fn (Consultation $consultation) => $consultation->setRelation('expertProfile', $profile));
 
         return response()->json([
             'data' => [
@@ -55,7 +57,7 @@ class ExpertController extends Controller
     /**
      * Update expert service bio, schedule summary, availability, and consultation rates.
      */
-    public function updateProfile(Request $request): JsonResponse
+    public function updateProfile(Request $request, CatalogCacheService $cache): JsonResponse
     {
         /** @var ExpertProfile|null $profile */
         $profile = $request->user()->expertProfile()->first();
@@ -74,6 +76,7 @@ class ExpertController extends Controller
 
         $profile->update($validated);
         $profile->load(['user:id,name', 'petTypes:id,name']);
+        $cache->forgetExperts();
 
         return response()->json([
             'data' => new ExpertResource($profile),

@@ -99,6 +99,7 @@ return [
             'sslmode' => env('DB_SSLMODE', 'require'),
             'options' => extension_loaded('pdo_pgsql') ? [
                 PDO::ATTR_EMULATE_PREPARES => (bool) env('DB_PGSQL_EMULATE_PREPARES', false),
+                PDO::ATTR_PERSISTENT => (bool) env('DB_PGSQL_PERSISTENT', false),
             ] : [],
         ],
 

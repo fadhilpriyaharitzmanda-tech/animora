@@ -262,4 +262,93 @@ class ApiCatalogTest extends TestCase
         $unconfigured = $this->getJson('/api/auth/google/redirect?role=user');
         $unconfigured->assertStatus(503);
     }
+
+    public function test_catalog_bootstrap_returns_landing_data_and_refreshes_on_article_publish(): void
+    {
+        $category = Category::factory()->create(['name' => 'Makanan', 'slug' => 'makanan']);
+        $petType = PetType::factory()->create(['name' => 'Kucing', 'slug' => 'kucing']);
+        $store = Store::factory()->create();
+        $product = Product::factory()->create([
+            'store_id' => $store->id,
+            'category_id' => $category->id,
+            'pet_type_id' => $petType->id,
+        ]);
+        $expert = ExpertProfile::factory()->create();
+        $article = EducationArticle::factory()->create(['pet_type_id' => $petType->id]);
+
+        $response = $this->getJson('/api/catalog/bootstrap');
+
+        $response->assertOk()
+            ->assertJsonCount(1, 'data.products')
+            ->assertJsonCount(1, 'data.experts')
+            ->assertJsonCount(1, 'data.articles')
+            ->assertJsonPath('data.products.0.id', $product->id)
+            ->assertJsonPath('data.experts.0.id', $expert->id)
+            ->assertJsonPath('data.articles.0.id', $article->id)
+            ->assertJsonPath('data.filters.categories.0.name', 'Makanan')
+            ->assertJsonPath('data.filters.petTypes.0.name', 'Kucing');
+
+        $author = User::factory()->create(['role' => UserRole::User]);
+        $this->actingAs($author, 'api')->postJson('/api/articles', [
+            'title' => 'Tips Perawatan Bulu Kucing Anggora',
+            'category' => 'Perawatan',
+            'pet_type' => 'Kucing',
+            'excerpt' => 'Panduan ringkas menjaga bulu tetap sehat.',
+            'content' => ['Sisir bulu dua kali seminggu.'],
+        ])->assertCreated();
+
+        $this->getJson('/api/catalog/bootstrap')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.articles');
+    }
+
+    public function test_workspace_endpoint_requires_auth_and_scopes_admin_bundle(): void
+    {
+        $this->getJson('/api/workspace')->assertUnauthorized();
+
+        $customer = User::factory()->create(['role' => UserRole::User]);
+        $admin = User::factory()->admin()->create();
+        $category = Category::factory()->create(['name' => 'Aksesoris', 'slug' => 'aksesoris']);
+        $petType = PetType::factory()->create(['name' => 'Anjing', 'slug' => 'anjing']);
+        $store = Store::factory()->create();
+        $product = Product::factory()->create([
+            'store_id' => $store->id,
+            'category_id' => $category->id,
+            'pet_type_id' => $petType->id,
+        ]);
+
+        $customer->wishlists()->create(['product_id' => $product->id]);
+
+        $customerResponse = $this->actingAs($customer, 'api')->getJson('/api/workspace?include_admin=1');
+
+        $customerResponse->assertOk()
+            ->assertJsonPath('data.user.id', $customer->id)
+            ->assertJsonPath('data.wishlistIds.0', $product->id)
+            ->assertJsonPath('data.aiQuota.dailyLimit', 25)
+            ->assertJsonMissingPath('data.admin');
+
+        $adminResponse = $this->actingAs($admin, 'api')->getJson('/api/workspace?include_admin=1');
+
+        $adminResponse->assertOk()
+            ->assertJsonPath('data.user.id', $admin->id)
+            ->assertJsonPath('data.admin.products.0.id', $product->id)
+            ->assertJsonPath('data.admin.categories.0.name', 'Aksesoris')
+            ->assertJsonPath('data.admin.petTypes.0.name', 'Anjing')
+            ->assertJsonStructure([
+                'data' => [
+                    'admin' => [
+                        'stores',
+                        'medicines',
+                        'experts',
+                        'disputes',
+                        'payouts',
+                        'escrowOrders',
+                        'escrowSummary',
+                        'products',
+                        'categories',
+                        'petTypes',
+                    ],
+                ],
+            ]);
+    }
 }

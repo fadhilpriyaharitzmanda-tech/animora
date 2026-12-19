@@ -361,6 +361,7 @@ export default function SellerDashboardPage({
     allProducts,
     pendingMedicines = [],
     catalogFilters = null,
+    notifications = null,
     currentUser,
     onAddSellerProduct,
     onSubmitMedicineForReview,
@@ -389,7 +390,7 @@ export default function SellerDashboardPage({
     const [timelines, setTimelines] = useState([]);
     const [timelineOffset, setTimelineOffset] = useState(0);
     const [notifOpen, setNotifOpen] = useState(false);
-    const [storeNotifications, setStoreNotifications] = useState([]);
+    const [storeNotifications, setStoreNotifications] = useState(() => (Array.isArray(notifications) ? notifications : []));
     const [storeMetrics, setStoreMetrics] = useState({
         paidRevenue: 0,
         escrowHeldAmount: 0,
@@ -460,13 +461,20 @@ export default function SellerDashboardPage({
         }
     }, [catalogFilters]);
 
-    const loadSellerWorkspace = async (isCancelled = () => false) => {
+    useEffect(() => {
+        if (Array.isArray(notifications)) {
+            setStoreNotifications(notifications);
+        }
+    }, [notifications]);
+
+    const loadSellerWorkspace = async (isCancelled = () => false, { includeNotifications = false } = {}) => {
         if (!hasAuthToken()) return;
         setDashboardError('');
+        const shouldFetchNotifs = includeNotifications || !Array.isArray(notifications);
         const [dashRes, filterRes, notifRes] = await Promise.all([
             fetchSellerDashboardApi(),
             catalogFilters?.categories?.length ? Promise.resolve({ data: catalogFilters }) : fetchCatalogFilters(),
-            fetchNotificationsApi(),
+            shouldFetchNotifs ? fetchNotificationsApi() : Promise.resolve(null),
         ]);
         if (isCancelled()) return;
         if (filterRes?.data) {
@@ -543,12 +551,12 @@ export default function SellerDashboardPage({
 
     useEffect(() => {
         let active = true;
-        loadSellerWorkspace(() => !active);
+        loadSellerWorkspace(() => !active, { includeNotifications: false });
 
         return () => {
             active = false;
         };
-    }, [currentUser?.id, activeSection]);
+    }, [currentUser?.id]);
 
     useEffect(() => {
         const onKey = (e) => {
@@ -1163,7 +1171,7 @@ export default function SellerDashboardPage({
                                     const nextOpen = !notifOpen;
                                     setNotifOpen(nextOpen);
                                     if (nextOpen) {
-                                        loadSellerWorkspace();
+                                        loadSellerWorkspace(() => false, { includeNotifications: true });
                                     }
                                 }}
                                 aria-label="Notifikasi pesanan dan pencairan dana"
@@ -1290,7 +1298,7 @@ export default function SellerDashboardPage({
                             <span>{dashboardError}</span>
                             <button
                                 type="button"
-                                onClick={() => loadSellerWorkspace()}
+                                onClick={() => loadSellerWorkspace(() => false, { includeNotifications: true })}
                                 className="rounded-lg bg-[#991B1B] px-3 py-1.5 text-[11.5px] font-semibold text-white"
                             >
                                 Muat Ulang

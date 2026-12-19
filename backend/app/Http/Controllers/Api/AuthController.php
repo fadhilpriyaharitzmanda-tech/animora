@@ -6,10 +6,16 @@ use App\Enums\StoreType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\AiDiagnosisResource;
+use App\Models\AiDiagnosis;
 use App\Models\ApiToken;
 use App\Models\PetType;
 use App\Models\User;
+use App\Models\UserAddress;
+use App\Models\Wishlist;
 use App\Notifications\PlatformStatusNotification;
+use App\Services\AiVisionService;
+use App\Services\CatalogCacheService;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -245,12 +251,75 @@ class AuthController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $user->load(['store', 'expertProfile']);
+        $this->loadRoleProfile($user);
 
         return response()->json([
             'data' => array_merge($this->formatUserPayload($user), [
                 'unreadNotificationsCount' => $user->unreadNotifications()->count(),
             ]),
+        ]);
+    }
+
+    /**
+     * Return user profile, workspace lists, and optional Admin dashboard bundle in one request.
+     */
+    public function workspace(
+        Request $request,
+        AiVisionService $aiVision,
+        NotificationController $notificationController,
+        ShoppingController $shoppingController,
+        AdminController $adminController,
+        CatalogCacheService $catalogCache,
+    ): JsonResponse {
+        /** @var User $user */
+        $user = $request->user();
+        $this->loadRoleProfile($user);
+
+        $notificationsPayload = $notificationController->buildPayload($user);
+        $userPayload = array_merge($this->formatUserPayload($user), [
+            'unreadNotificationsCount' => $notificationsPayload['unreadCount'],
+        ]);
+
+        $diagnoses = AiDiagnosis::query()
+            ->where('user_id', $user->id)
+            ->with('recommendedProducts')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $addresses = UserAddress::query()
+            ->where('user_id', $user->id)
+            ->orderByDesc('is_default')
+            ->orderByDesc('id')
+            ->get()
+            ->values()
+            ->all();
+
+        $wishlistIds = Wishlist::query()
+            ->where('user_id', $user->id)
+            ->pluck('product_id')
+            ->map(fn ($id): int => (int) $id)
+            ->values()
+            ->all();
+
+        $payload = [
+            'user' => $userPayload,
+            'orders' => $shoppingController->buildOrdersPayload($user),
+            'addresses' => $addresses,
+            'aiHistory' => AiDiagnosisResource::collection($diagnoses)->resolve(),
+            'aiQuota' => $aiVision->computeQuotaFromDiagnoses($diagnoses),
+            'wishlistIds' => $wishlistIds,
+            'cart' => $shoppingController->buildCartPayload($user, createIfMissing: false),
+            'notifications' => $notificationsPayload['items'],
+            'unreadNotificationsCount' => $notificationsPayload['unreadCount'],
+        ];
+
+        if ($user->role === UserRole::Admin && $request->boolean('include_admin', true)) {
+            $payload['admin'] = $adminController->buildDashboardData($catalogCache);
+        }
+
+        return response()->json([
+            'data' => $payload,
         ]);
     }
 
@@ -807,5 +876,28 @@ class AuthController extends Controller
             'specialty' => $user->expertProfile?->specialty,
             'verificationStatus' => $verificationStatus,
         ];
+    }
+
+    /**
+     * Load only the role-applicable profile relation while marking inapplicable ones as loaded null.
+     */
+    private function loadRoleProfile(User $user): void
+    {
+        if ($user->role === UserRole::Seller || $user->role === UserRole::MedicineSeller) {
+            $user->loadMissing('store');
+            $user->setRelation('expertProfile', null);
+
+            return;
+        }
+
+        if ($user->role === UserRole::Expert) {
+            $user->loadMissing('expertProfile');
+            $user->setRelation('store', null);
+
+            return;
+        }
+
+        $user->setRelation('store', null);
+        $user->setRelation('expertProfile', null);
     }
 }

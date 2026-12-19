@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 
 // Public health & catalog discovery
 Route::get('/health', [CatalogController::class, 'health']);
+Route::get('/catalog/bootstrap', [CatalogController::class, 'bootstrap']);
 Route::get('/catalog/filters', [CatalogController::class, 'filters']);
 Route::get('/products', [CatalogController::class, 'products']);
 Route::get('/products/{slug}', [CatalogController::class, 'showProduct']);
@@ -36,6 +37,7 @@ Route::prefix('/auth/google')->middleware('throttle:login')->group(function (): 
 // Authenticated routes (all roles)
 Route::middleware('auth:api')->group(function (): void {
     Route::get('/me', [AuthController::class, 'me']);
+    Route::get('/workspace', [AuthController::class, 'workspace']);
     Route::post('/logout', [AuthController::class, 'logout']);
 
     // Customer & community interactions
@@ -110,6 +112,7 @@ Route::middleware('auth:api')->group(function (): void {
 
     // Platform Administrator routes
     Route::prefix('/admin')->middleware('role:admin')->group(function (): void {
+        Route::get('/dashboard', [AdminController::class, 'dashboard']);
         Route::get('/verifications', [AdminController::class, 'verifications']);
         Route::post('/verifications/stores/{store}', [AdminController::class, 'decideStore']);
         Route::post('/verifications/medicines/{medicineDetail}', [AdminController::class, 'decideMedicine']);

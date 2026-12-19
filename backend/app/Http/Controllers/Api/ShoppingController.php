@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Models\UserAddress;
 use App\Models\Wishlist;
 use App\Notifications\PlatformStatusNotification;
+use App\Services\CatalogCacheService;
 use App\Services\EscrowPayoutService;
 use App\Services\MidtransService;
 use Illuminate\Http\JsonResponse;
@@ -91,18 +92,39 @@ class ShoppingController extends Controller
      */
     public function cart(Request $request): JsonResponse
     {
-        $cart = Cart::query()
-            ->firstOrCreate(['user_id' => $request->user()->id])
-            ->load(['items.product.store', 'items.product.category', 'items.product.petType', 'items.product.medicineDetail']);
-
         return response()->json([
-            'data' => $cart->items->map(fn (CartItem $item) => [
-                'id' => $item->id,
-                'productId' => $item->product_id,
-                'qty' => $item->qty,
-                'product' => $item->product ? new ProductResource($item->product) : null,
-            ])->values()->all(),
+            'data' => $this->buildCartPayload($request->user(), createIfMissing: true),
         ]);
+    }
+
+    /**
+     * Query and transform shopping cart items for a user.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function buildCartPayload(User $user, bool $createIfMissing = false): array
+    {
+        $cart = $createIfMissing
+            ? Cart::query()->firstOrCreate(['user_id' => $user->id])
+            : Cart::query()->where('user_id', $user->id)->first();
+
+        if (! $cart) {
+            return [];
+        }
+
+        $cart->load([
+            'items.product.store',
+            'items.product.category',
+            'items.product.petType',
+            'items.product.medicineDetail',
+        ]);
+
+        return $cart->items->map(fn (CartItem $item): array => [
+            'id' => $item->id,
+            'productId' => $item->product_id,
+            'qty' => $item->qty,
+            'product' => $item->product ? new ProductResource($item->product) : null,
+        ])->values()->all();
     }
 
     /**
@@ -364,10 +386,11 @@ class ShoppingController extends Controller
     /**
      * Create a multi-store order atomically with pessimistic inventory locks.
      */
-    public function checkout(CheckoutRequest $request, CreateMultiStoreOrderAction $checkoutAction): JsonResponse
+    public function checkout(CheckoutRequest $request, CreateMultiStoreOrderAction $checkoutAction, CatalogCacheService $catalogCache): JsonResponse
     {
         $buyer = $request->user();
         $order = $checkoutAction->handle($buyer, $request->validated());
+        $catalogCache->forgetProducts();
         $order->load(['storeOrders.store.owner']);
 
         $formattedTotal = number_format((int) $order->grand_total, 0, ',', '.');
@@ -400,8 +423,20 @@ class ShoppingController extends Controller
      */
     public function orders(Request $request): JsonResponse
     {
+        return response()->json([
+            'data' => $this->buildOrdersPayload($request->user()),
+        ]);
+    }
+
+    /**
+     * Query and transform orders belonging to a customer.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function buildOrdersPayload(User $user): array
+    {
         $orders = Order::query()
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $user->id)
             ->with([
                 'storeOrders.store:id,name,type',
                 'storeOrders.items.product:id,visual_key,category_id,pet_type_id',
@@ -413,9 +448,7 @@ class ShoppingController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        return response()->json([
-            'data' => OrderResource::collection($orders),
-        ]);
+        return OrderResource::collection($orders)->resolve();
     }
 
     /**

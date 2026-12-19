@@ -42,6 +42,36 @@ class AiVisionService
             })
             ->count();
 
+        return $this->formatQuota($usedToday);
+    }
+
+    /**
+     * Compute daily quota summary from an already-loaded collection of user diagnoses.
+     *
+     * @param  EloquentCollection<int, AiDiagnosis>  $diagnoses
+     * @return array{usedToday: int, dailyLimit: int, remainingToday: int}
+     */
+    public function computeQuotaFromDiagnoses(EloquentCollection $diagnoses): array
+    {
+        $todayDate = today()->toDateString();
+
+        $usedToday = $diagnoses
+            ->filter(function (AiDiagnosis $diagnosis) use ($todayDate): bool {
+                $isToday = $diagnosis->created_at?->toDateString() === $todayDate;
+                $isGreeting = $diagnosis->ai_provider === 'animora-greeting-v1';
+
+                return $isToday && ! $isGreeting;
+            })
+            ->count();
+
+        return $this->formatQuota($usedToday);
+    }
+
+    /**
+     * @return array{usedToday: int, dailyLimit: int, remainingToday: int}
+     */
+    private function formatQuota(int $usedToday): array
+    {
         return [
             'usedToday' => $usedToday,
             'dailyLimit' => self::DAILY_AI_SCAN_LIMIT,

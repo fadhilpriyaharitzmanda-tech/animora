@@ -21,6 +21,7 @@ use App\Models\Store;
 use App\Models\StoreOrder;
 use App\Models\StorePayout;
 use App\Notifications\PlatformStatusNotification;
+use App\Services\CatalogCacheService;
 use App\Services\EscrowPayoutService;
 use App\Services\VerificationAuditService;
 use Illuminate\Http\JsonResponse;
@@ -31,9 +32,59 @@ use Illuminate\Validation\Rule;
 class AdminController extends Controller
 {
     /**
+     * Return all Admin dashboard queues, products, and master filters in one response.
+     */
+    public function dashboard(CatalogCacheService $cache): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->buildDashboardData($cache),
+        ]);
+    }
+
+    /**
+     * Build the combined Admin dashboard payload shared with the workspace bootstrap.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildDashboardData(CatalogCacheService $cache): array
+    {
+        $verifications = $this->buildVerificationsPayload();
+        $transactions = $this->buildTransactionsPayload(includeOrders: false);
+
+        return [
+            'stores' => $verifications['stores'],
+            'medicines' => $verifications['medicines'],
+            'experts' => $verifications['experts'],
+            'disputes' => $transactions['disputes'],
+            'payouts' => $transactions['payouts'],
+            'escrowOrders' => $transactions['escrowOrders'],
+            'escrowSummary' => $transactions['escrowSummary'],
+            'products' => $this->buildProductsPayload($cache),
+            'categories' => $cache->getCategories()->values()->all(),
+            'petTypes' => $cache->getPetTypes()->values()->all(),
+        ];
+    }
+
+    /**
      * Return all Admin verification queues: medicine stores, doctor-labeled medicines, and experts.
      */
     public function verifications(): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->buildVerificationsPayload(),
+        ]);
+    }
+
+    /**
+     * Query and format Admin verification queues.
+     *
+     * @return array{
+     *     stores: array<int, array<string, mixed>>,
+     *     medicines: array<int, array<string, mixed>>,
+     *     experts: array<int, array<string, mixed>>
+     * }
+     */
+    private function buildVerificationsPayload(): array
     {
         $stores = Store::query()
             ->with('owner:id,name,email')
@@ -101,13 +152,11 @@ class AdminController extends Controller
                 'note' => $expert->rejection_reason ?? '',
             ]);
 
-        return response()->json([
-            'data' => [
-                'stores' => $stores->values()->all(),
-                'medicines' => $medicines->values()->all(),
-                'experts' => $experts->values()->all(),
-            ],
-        ]);
+        return [
+            'stores' => $stores->values()->all(),
+            'medicines' => $medicines->values()->all(),
+            'experts' => $experts->values()->all(),
+        ];
     }
 
     /**
@@ -204,26 +253,39 @@ class AdminController extends Controller
     /**
      * List all products including admin-suspended items for catalog moderation.
      */
-    public function products(): JsonResponse
+    public function products(CatalogCacheService $cache): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->buildProductsPayload($cache),
+        ]);
+    }
+
+    /**
+     * Query and transform all products using cached master lookups.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildProductsPayload(CatalogCacheService $cache): array
     {
         $products = Product::query()
-            ->with(['store:id,name,type,verification_status,is_active', 'category:id,name,slug', 'petType:id,name,slug', 'medicineDetail'])
+            ->with(['store:id,name,type,verification_status,is_active', 'medicineDetail'])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
 
-        return response()->json([
-            'data' => ProductResource::collection($products),
-        ]);
+        $cache->attachCategoryAndPetType($products);
+
+        return ProductResource::collection($products)->resolve();
     }
 
     /**
      * Toggle active catalog status on any product for platform moderation.
      */
-    public function toggleProductActive(Product $product): JsonResponse
+    public function toggleProductActive(Product $product, CatalogCacheService $cache): JsonResponse
     {
         $product->update(['is_active' => ! $product->is_active]);
         $product->load(['store', 'category', 'petType', 'medicineDetail']);
+        $cache->forgetProducts();
 
         return response()->json([
             'data' => new ProductResource($product),
@@ -236,12 +298,26 @@ class AdminController extends Controller
      */
     public function transactions(): JsonResponse
     {
-        $orders = Order::query()
-            ->with(['storeOrders.store:id,name,type', 'storeOrders.items.product:id,visual_key'])
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit(50)
-            ->get();
+        return response()->json([
+            'data' => $this->buildTransactionsPayload(includeOrders: true),
+        ]);
+    }
+
+    /**
+     * Query and format disputes, payouts, escrow summary, and optional recent orders.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildTransactionsPayload(bool $includeOrders): array
+    {
+        $orders = $includeOrders
+            ? Order::query()
+                ->with(['storeOrders.store:id,name,type', 'storeOrders.items.product:id,visual_key'])
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get()
+            : collect();
 
         $disputes = OrderDispute::query()
             ->with(['storeOrder.order:id,order_number', 'storeOrder.store:id,name', 'opener:id,name'])
@@ -306,21 +382,24 @@ class AdminController extends Controller
             'paidAt' => $so->order?->paid_at?->toIso8601String(),
         ]);
 
-        return response()->json([
-            'data' => [
-                'orders' => OrderResource::collection($orders),
-                'escrowOrders' => $escrowOrders->values()->all(),
-                'escrowSummary' => [
-                    'paidHeldTotal' => $paidHeldTotal,
-                    'paidHeldCount' => $escrowOrders->count(),
-                    'pendingPayoutTotal' => $pendingPayoutTotal,
-                    'pendingPayoutCount' => $payouts->where('status', 'pending')->count(),
-                    'processedPayoutTotal' => $processedPayoutTotal,
-                ],
-                'disputes' => $disputes->values()->all(),
-                'payouts' => $payouts->values()->all(),
+        $payload = [
+            'escrowOrders' => $escrowOrders->values()->all(),
+            'escrowSummary' => [
+                'paidHeldTotal' => $paidHeldTotal,
+                'paidHeldCount' => $escrowOrders->count(),
+                'pendingPayoutTotal' => $pendingPayoutTotal,
+                'pendingPayoutCount' => $payouts->where('status', 'pending')->count(),
+                'processedPayoutTotal' => $processedPayoutTotal,
             ],
-        ]);
+            'disputes' => $disputes->values()->all(),
+            'payouts' => $payouts->values()->all(),
+        ];
+
+        if ($includeOrders) {
+            $payload['orders'] = OrderResource::collection($orders)->resolve();
+        }
+
+        return $payload;
     }
 
     /**
@@ -407,17 +486,17 @@ class AdminController extends Controller
     /**
      * List all catalog categories.
      */
-    public function categories(): JsonResponse
+    public function categories(CatalogCacheService $cache): JsonResponse
     {
         return response()->json([
-            'data' => Category::query()->orderBy('sort_order')->get(),
+            'data' => $cache->getCategories()->values()->all(),
         ]);
     }
 
     /**
      * Create a new catalog category.
      */
-    public function storeCategory(Request $request): JsonResponse
+    public function storeCategory(Request $request, CatalogCacheService $cache): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:80'],
@@ -431,6 +510,7 @@ class AdminController extends Controller
             'is_medicine_category' => (bool) ($validated['is_medicine_category'] ?? false),
             'sort_order' => (int) ($validated['sort_order'] ?? 0),
         ]);
+        $cache->forgetMasters();
 
         return response()->json(['data' => $category], 201);
     }
@@ -438,7 +518,7 @@ class AdminController extends Controller
     /**
      * Update an existing catalog category.
      */
-    public function updateCategory(Request $request, Category $category): JsonResponse
+    public function updateCategory(Request $request, Category $category, CatalogCacheService $cache): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:80'],
@@ -447,6 +527,7 @@ class AdminController extends Controller
         ]);
 
         $category->update($validated);
+        $cache->forgetMasters();
 
         return response()->json(['data' => $category->fresh()]);
     }
@@ -454,13 +535,14 @@ class AdminController extends Controller
     /**
      * Delete a category if unused.
      */
-    public function destroyCategory(Category $category): JsonResponse
+    public function destroyCategory(Category $category, CatalogCacheService $cache): JsonResponse
     {
         if ($category->products()->exists()) {
             return response()->json(['message' => 'Kategori sedang digunakan produk aktif.'], 422);
         }
 
         $category->delete();
+        $cache->forgetMasters();
 
         return response()->json(['message' => 'Kategori berhasil dihapus.']);
     }
@@ -468,17 +550,17 @@ class AdminController extends Controller
     /**
      * List all supported pet types.
      */
-    public function petTypes(): JsonResponse
+    public function petTypes(CatalogCacheService $cache): JsonResponse
     {
         return response()->json([
-            'data' => PetType::query()->orderBy('sort_order')->get(),
+            'data' => $cache->getPetTypes()->values()->all(),
         ]);
     }
 
     /**
      * Create a new pet type.
      */
-    public function storePetType(Request $request): JsonResponse
+    public function storePetType(Request $request, CatalogCacheService $cache): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:60'],
@@ -490,6 +572,7 @@ class AdminController extends Controller
             'slug' => Str::slug($validated['name']).'-'.Str::lower(Str::random(3)),
             'sort_order' => (int) ($validated['sort_order'] ?? 0),
         ]);
+        $cache->forgetMasters();
 
         return response()->json(['data' => $petType], 201);
     }
@@ -497,7 +580,7 @@ class AdminController extends Controller
     /**
      * Update an existing pet type.
      */
-    public function updatePetType(Request $request, PetType $petType): JsonResponse
+    public function updatePetType(Request $request, PetType $petType, CatalogCacheService $cache): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:60'],
@@ -505,6 +588,7 @@ class AdminController extends Controller
         ]);
 
         $petType->update($validated);
+        $cache->forgetMasters();
 
         return response()->json(['data' => $petType->fresh()]);
     }
@@ -512,13 +596,14 @@ class AdminController extends Controller
     /**
      * Delete an unused pet type.
      */
-    public function destroyPetType(PetType $petType): JsonResponse
+    public function destroyPetType(PetType $petType, CatalogCacheService $cache): JsonResponse
     {
         if ($petType->products()->exists()) {
             return response()->json(['message' => 'Jenis hewan sedang digunakan produk aktif.'], 422);
         }
 
         $petType->delete();
+        $cache->forgetMasters();
 
         return response()->json(['message' => 'Jenis hewan berhasil dihapus.']);
     }

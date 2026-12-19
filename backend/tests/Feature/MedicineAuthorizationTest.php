@@ -183,6 +183,52 @@ class MedicineAuthorizationTest extends TestCase
         ]);
     }
 
+    public function test_admin_dashboard_endpoint_enforces_admin_role_and_returns_combined_queues(): void
+    {
+        $this->getJson('/api/admin/dashboard')->assertUnauthorized();
+
+        $seller = User::factory()->seller()->create();
+        $this->actingAs($seller, 'api')->getJson('/api/admin/dashboard')->assertForbidden();
+
+        $admin = User::factory()->admin()->create();
+        $category = Category::factory()->create(['name' => 'Makanan', 'slug' => 'makanan']);
+        $petType = PetType::factory()->create(['name' => 'Kucing', 'slug' => 'kucing']);
+        $store = Store::factory()->pendingMedicine()->create();
+        Product::factory()->create([
+            'store_id' => $store->id,
+            'category_id' => $category->id,
+            'pet_type_id' => $petType->id,
+        ]);
+
+        $this->actingAs($admin, 'api')
+            ->getJson('/api/admin/dashboard')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.stores')
+            ->assertJsonCount(1, 'data.products')
+            ->assertJsonPath('data.categories.0.name', 'Makanan')
+            ->assertJsonPath('data.petTypes.0.name', 'Kucing')
+            ->assertJsonStructure([
+                'data' => [
+                    'stores',
+                    'medicines',
+                    'experts',
+                    'disputes',
+                    'payouts',
+                    'escrowOrders',
+                    'escrowSummary' => [
+                        'paidHeldTotal',
+                        'paidHeldCount',
+                        'pendingPayoutTotal',
+                        'pendingPayoutCount',
+                        'processedPayoutTotal',
+                    ],
+                    'products',
+                    'categories',
+                    'petTypes',
+                ],
+            ]);
+    }
+
     /**
      * Provide non-admin role values rejected on admin routes.
      *
