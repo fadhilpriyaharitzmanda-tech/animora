@@ -769,6 +769,21 @@ export function formatRupiah(amount) {
     return 'Rp ' + Number(amount).toLocaleString('id-ID');
 }
 
+export function formatChatTime(msg) {
+    if (!msg) return '';
+    if (msg.createdAt) {
+        const parsed = new Date(msg.createdAt);
+        if (!Number.isNaN(parsed.getTime())) {
+            const hh = String(parsed.getHours()).padStart(2, '0');
+            const mm = String(parsed.getMinutes()).padStart(2, '0');
+            const offsetHours = -parsed.getTimezoneOffset() / 60;
+            const zone = offsetHours === 7 ? ' WIB' : offsetHours === 8 ? ' WITA' : offsetHours === 9 ? ' WIT' : '';
+            return `${hh}.${mm}${zone}`;
+        }
+    }
+    return msg.time || 'Baru saja';
+}
+
 export const INITIAL_USER_ORDERS = [];
 
 export const INITIAL_AI_HISTORY = [

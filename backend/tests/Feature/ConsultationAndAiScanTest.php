@@ -15,6 +15,7 @@ use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -512,5 +513,149 @@ class ConsultationAndAiScanTest extends TestCase
             ->assertOk();
 
         $this->assertDatabaseMissing('ai_diagnoses', ['id' => $second->id]);
+    }
+
+    public function test_consultation_dm_lists_only_started_threads_marks_messages_read_and_updates_inbox_state(): void
+    {
+        Notification::fake();
+
+        $customer = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $expertOneUser = User::factory()->expert()->create();
+        $expertOne = ExpertProfile::factory()->create(['user_id' => $expertOneUser->id]);
+        $expertTwoUser = User::factory()->expert()->create();
+        ExpertProfile::factory()->create(['user_id' => $expertTwoUser->id]);
+
+        // Unauthenticated users cannot read or start consultations.
+        $this->getJson('/api/consultations')->assertUnauthorized();
+        $this->postJson('/api/consultations', [
+            'expert_profile_id' => $expertOne->id,
+            'type' => 'chat',
+            'pet_name_type' => 'Kucing',
+            'initial_message' => 'Halo dok',
+        ])->assertUnauthorized();
+
+        $created = $this->actingAs($customer, 'api')
+            ->postJson('/api/consultations', [
+                'expert_profile_id' => $expertOne->id,
+                'type' => 'chat',
+                'pet_name_type' => 'Milo (Kucing)',
+                'initial_message' => 'Halo dok, telinga Milo sering digaruk.',
+            ]);
+
+        $created->assertCreated()
+            ->assertJsonPath('data.expert.id', $expertOne->id);
+
+        $consultationId = (int) $created->json('data.id');
+
+        // Expert sends a reply; customer initially sees 1 unread thread and ONLY the 1 started expert.
+        $expertReply = $this->actingAs($expertOneUser, 'api')
+            ->postJson("/api/consultations/{$consultationId}/messages", [
+                'message_type' => 'text',
+                'message' => 'Apakah ada kotoran gelap di liang telinga?',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.senderRole', 'expert')
+            ->assertJsonPath('data.text', 'Apakah ada kotoran gelap di liang telinga?');
+
+        $expectedWib = Carbon::parse($expertReply->json('data.createdAt'))
+            ->timezone('Asia/Jakarta')
+            ->format('H.i').' WIB';
+        $this->assertSame($expectedWib, $expertReply->json('data.time'));
+
+        $this->actingAs($customer, 'api')
+            ->getJson('/api/consultations')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.unread', 1);
+
+        // Opening messages endpoint marks counterparty message as read and uses shared message shape.
+        $this->actingAs($customer, 'api')
+            ->getJson("/api/consultations/{$consultationId}/messages")
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.1.sender', 'expert')
+            ->assertJsonPath('data.1.text', 'Apakah ada kotoran gelap di liang telinga?');
+
+        $this->actingAs($customer, 'api')
+            ->getJson('/api/consultations')
+            ->assertOk()
+            ->assertJsonPath('data.0.unread', 0);
+
+        // Owner can toggle follow-up / archive state; non-owner is forbidden.
+        $this->actingAs($otherUser, 'api')
+            ->patchJson("/api/consultations/{$consultationId}", [
+                'is_archived_by_user' => true,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($customer, 'api')
+            ->patchJson("/api/consultations/{$consultationId}", [
+                'is_archived_by_user' => true,
+                'is_follow_up' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.isArchivedByUser', true)
+            ->assertJsonPath('data.isFollowUp', true);
+
+        // An expert consulting another expert acts with buyer senderRole = 'user'.
+        $crossConsult = $this->actingAs($expertTwoUser, 'api')
+            ->postJson('/api/consultations', [
+                'expert_profile_id' => $expertOne->id,
+                'type' => 'chat',
+                'pet_name_type' => 'Anjing',
+                'initial_message' => 'Izin konsultasi kasus kulit.',
+            ])
+            ->assertCreated();
+
+        $this->actingAs($expertTwoUser, 'api')
+            ->postJson('/api/consultations/'.$crossConsult->json('data.id').'/messages', [
+                'message_type' => 'text',
+                'message' => 'Terima kasih infonya dok.',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.senderRole', 'user');
+    }
+
+    public function test_consultation_photo_attachment_returns_relative_signed_url_and_blocks_unsigned_access(): void
+    {
+        Notification::fake();
+        Storage::fake('local');
+
+        $customer = User::factory()->create();
+        $expertUser = User::factory()->expert()->create();
+        $expert = ExpertProfile::factory()->create(['user_id' => $expertUser->id]);
+
+        $consultation = $this->actingAs($customer, 'api')
+            ->postJson('/api/consultations', [
+                'expert_profile_id' => $expert->id,
+                'type' => 'chat',
+                'pet_name_type' => 'Kucing',
+                'initial_message' => 'Berikut foto kondisinya.',
+            ])
+            ->assertCreated();
+
+        $consultationId = (int) $consultation->json('data.id');
+
+        $imgMessage = $this->actingAs($customer, 'api')
+            ->post("/api/consultations/{$consultationId}/messages", [
+                'message_type' => 'image',
+                'message' => 'Foto kulit kucing',
+                'attachment' => UploadedFile::fake()->image('kulit.png'),
+            ], ['Accept' => 'application/json']);
+
+        $imgMessage->assertCreated();
+        $messageId = (int) $imgMessage->json('data.id');
+        $signedUrl = (string) $imgMessage->json('data.imageUrl');
+
+        $this->assertStringStartsWith("/api/consultations/{$consultationId}/messages/{$messageId}/attachment?", $signedUrl);
+
+        // Unsigned request is rejected by signed:relative middleware.
+        $this->get("/api/consultations/{$consultationId}/messages/{$messageId}/attachment")
+            ->assertForbidden();
+
+        // Signed URL streams the stored file cleanly.
+        $this->get($signedUrl)->assertOk();
     }
 }

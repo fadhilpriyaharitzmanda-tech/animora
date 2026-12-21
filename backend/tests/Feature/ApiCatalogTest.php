@@ -351,4 +351,49 @@ class ApiCatalogTest extends TestCase
                 ],
             ]);
     }
+
+    public function test_authenticated_user_can_update_profile_and_password(): void
+    {
+        $this->putJson('/api/me', ['name' => 'Anonim'])->assertUnauthorized();
+
+        $user = User::factory()->create([
+            'role' => UserRole::User,
+            'email' => 'profil.user@animora.id',
+            'password' => 'oldsecret1',
+        ]);
+
+        $this->actingAs($user, 'api')
+            ->putJson('/api/me', [
+                'name' => 'Nadia Kusuma',
+                'phone' => '08123456789',
+                'city' => 'Surabaya',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Nadia Kusuma')
+            ->assertJsonPath('data.phone', '08123456789')
+            ->assertJsonPath('data.city', 'Surabaya')
+            ->assertJsonPath('data.hasPassword', true);
+
+        $this->actingAs($user, 'api')
+            ->putJson('/api/password', [
+                'current_password' => 'salah-nih',
+                'password' => 'newsecret99',
+                'password_confirmation' => 'newsecret99',
+            ])
+            ->assertUnprocessable();
+
+        $this->actingAs($user, 'api')
+            ->putJson('/api/password', [
+                'current_password' => 'oldsecret1',
+                'password' => 'newsecret99',
+                'password_confirmation' => 'newsecret99',
+            ])
+            ->assertOk();
+
+        $this->postJson('/api/login', [
+            'role' => 'user',
+            'email' => 'profil.user@animora.id',
+            'password' => 'newsecret99',
+        ])->assertOk();
+    }
 }

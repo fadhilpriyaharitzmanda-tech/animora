@@ -41,7 +41,7 @@ class ProductResource extends JsonResource
                     : StoreType::General->label();
             }),
             'visual' => $this->visual_key ?: 'food-cat',
-            'imageUrl' => $this->image_path ? asset('storage/'.$this->image_path) : null,
+            'imageUrl' => $this->image_path ? '/storage/'.$this->image_path : null,
             'isNew' => $this->is_new,
             'isMedicine' => $this->is_medicine,
             'isActive' => $this->is_active,

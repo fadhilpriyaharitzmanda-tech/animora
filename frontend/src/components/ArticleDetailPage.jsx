@@ -165,7 +165,7 @@ export default function ArticleDetailPage({
                                             className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#EAECEF]"
                                             aria-label={`Lihat ${prod.name}`}
                                         >
-                                            <ProductVisual type={prod.visual} className="h-full w-full" />
+                                            <ProductVisual type={prod.visual} imageUrl={prod.imageUrl} className="h-full w-full" />
                                         </button>
                                         <div className="min-w-0">
                                             <button

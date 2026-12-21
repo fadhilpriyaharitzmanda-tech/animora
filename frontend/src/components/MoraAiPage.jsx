@@ -973,6 +973,7 @@ export default function MoraAiPage({
                                                             <div className="aspect-square w-full overflow-hidden rounded-lg bg-[#EAECEF]">
                                                                 <ProductVisual
                                                                     type={prod.visual}
+                                                                    imageUrl={prod.imageUrl}
                                                                     className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
                                                                 />
                                                             </div>

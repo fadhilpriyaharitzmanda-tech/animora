@@ -20,6 +20,9 @@ Route::get('/experts', [CatalogController::class, 'experts']);
 Route::get('/experts/{expertProfile}', [CatalogController::class, 'showExpert']);
 Route::get('/articles', [CatalogController::class, 'articles']);
 Route::get('/articles/{slug}', [CatalogController::class, 'showArticle']);
+Route::get('/consultations/{consultation}/messages/{message}/attachment', [ConsultationController::class, 'attachment'])
+    ->middleware('signed:relative')
+    ->name('consultations.messages.attachment');
 Route::get('/payments/midtrans/config', [ShoppingController::class, 'midtransConfig']);
 Route::post('/payments/midtrans/notification', [ShoppingController::class, 'midtransNotification']);
 
@@ -37,6 +40,8 @@ Route::prefix('/auth/google')->middleware('throttle:login')->group(function (): 
 // Authenticated routes (all roles)
 Route::middleware('auth:api')->group(function (): void {
     Route::get('/me', [AuthController::class, 'me']);
+    Route::put('/me', [AuthController::class, 'updateProfile']);
+    Route::put('/password', [AuthController::class, 'updatePassword']);
     Route::get('/workspace', [AuthController::class, 'workspace']);
     Route::post('/logout', [AuthController::class, 'logout']);
 
@@ -83,6 +88,7 @@ Route::middleware('auth:api')->group(function (): void {
     // Consultations & Hire sessions
     Route::get('/consultations', [ConsultationController::class, 'index']);
     Route::post('/consultations', [ConsultationController::class, 'store']);
+    Route::patch('/consultations/{consultation}', [ConsultationController::class, 'updateState']);
     Route::get('/consultations/{consultation}/messages', [ConsultationController::class, 'messages']);
     Route::post('/consultations/{consultation}/messages', [ConsultationController::class, 'sendMessage']);
     Route::post('/consultations/{consultation}/pay', [ConsultationController::class, 'pay']);

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { INITIAL_EXPERT_BOOKINGS, formatRupiah } from '../data/animoraData';
+import { INITIAL_EXPERT_BOOKINGS, formatChatTime, formatRupiah } from '../data/animoraData';
 import {
     decideExpertHireApi,
+    fetchConsultationMessagesApi,
     fetchExpertDashboardApi,
     hasAuthToken,
     sendConsultationMessageApi,
@@ -90,6 +91,51 @@ export default function ExpertDashboardPage({
     }, []);
 
     const activeChat = chats.find((c) => String(c.id) === String(activeChatId)) || chats[0];
+
+    useEffect(() => {
+        const consultationId = activeChat?.id;
+        if (activeSection !== 'chats' || typeof consultationId !== 'number' || !hasAuthToken()) {
+            return undefined;
+        }
+
+        let cancelled = false;
+        let inFlight = false;
+
+        const pollChatMessages = async () => {
+            if (cancelled || inFlight) return;
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+            inFlight = true;
+            try {
+                const res = await fetchConsultationMessagesApi(consultationId);
+                if (cancelled || !res.ok || !Array.isArray(res.data)) return;
+
+                setChats((prev) => {
+                    let changed = false;
+                    const updated = prev.map((item) => {
+                        if (item.id !== consultationId) return item;
+                        const prevMsgs = item.messages || [];
+                        const prevLastId = prevMsgs[prevMsgs.length - 1]?.id;
+                        const nextLastId = res.data[res.data.length - 1]?.id;
+                        if (prevMsgs.length === res.data.length && prevLastId === nextLastId && item.unread === 0) {
+                            return item;
+                        }
+                        changed = true;
+                        return { ...item, unread: 0, messages: res.data };
+                    });
+                    return changed ? updated : prev;
+                });
+            } finally {
+                inFlight = false;
+            }
+        };
+
+        pollChatMessages();
+        const timerId = window.setInterval(pollChatMessages, 6000);
+        return () => {
+            cancelled = true;
+            window.clearInterval(timerId);
+        };
+    }, [activeSection, activeChat?.id]);
     const pendingHiresCount = hires.filter((h) => h.status === 'pengajuan').length;
     const totalUnreadChats = chats.reduce((sum, c) => sum + (c.unread || 0), 0);
     const estimatedEarnings = hires
@@ -571,6 +617,15 @@ export default function ExpertDashboardPage({
                                                             : 'bg-[#F5F5F5] text-[#111111]'
                                                     }`}
                                                 >
+                                                    {msg.imageUrl && (
+                                                        <div className="mb-2 overflow-hidden rounded-xl border border-black/10 bg-white p-1">
+                                                            <img
+                                                                src={msg.imageUrl}
+                                                                alt="Lampiran foto kondisi hewan"
+                                                                className="max-h-48 w-full rounded-lg object-cover"
+                                                            />
+                                                        </div>
+                                                    )}
                                                     {msg.type === 'recommendation' ? (
                                                         <div className="space-y-1">
                                                             <p className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-white/75">
@@ -586,7 +641,7 @@ export default function ExpertDashboardPage({
                                                     ) : (
                                                         <p>{msg.text}</p>
                                                     )}
-                                                    <p className="mt-1 text-[10px] opacity-70">{msg.time}</p>
+                                                    <p className="mt-1 text-[10px] opacity-70">{formatChatTime(msg)}</p>
                                                 </div>
                                             ))}
                                         </div>

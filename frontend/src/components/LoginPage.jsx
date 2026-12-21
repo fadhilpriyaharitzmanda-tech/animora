@@ -368,7 +368,7 @@ export default function LoginPage({ isAdminRoute = false, routeNotice = '', onNa
                                         setFeedback({
                                             type: 'info',
                                             message:
-                                                'Tautan atur ulang kata sandi akan dikirim ke email terdaftar saat modul autentikasi backend aktif.',
+                                                'Reset password lewat email belum aktif karena SMTP belum dikonfigurasi. Gunakan Masuk dengan Google jika email tertaut, atau hubungi Admin Animora.',
                                         })
                                     }
                                     className="font-medium text-[#595959] hover:text-[#111111]"

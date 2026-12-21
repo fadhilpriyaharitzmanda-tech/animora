@@ -168,7 +168,7 @@ export default function ProductDetailPage({
             {/* Product Detail 2-Column Content */}
             <section className="grid grid-cols-1 gap-7 md:grid-cols-2 lg:gap-10">
                 <div className="aspect-square w-full overflow-hidden rounded-2xl bg-[#EAECEF]">
-                    <ProductVisual type={product.visual} className="h-full w-full" />
+                    <ProductVisual type={product.visual} imageUrl={product.imageUrl} className="h-full w-full" />
                 </div>
 
                 <div className="flex flex-col justify-between">
@@ -453,6 +453,7 @@ export default function ProductDetailPage({
                                     >
                                         <ProductVisual
                                             type={rec.visual}
+                                            imageUrl={rec.imageUrl}
                                             className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
                                         />
                                     </button>

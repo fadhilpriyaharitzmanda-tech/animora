@@ -11,7 +11,9 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -227,6 +229,56 @@ class MedicineAuthorizationTest extends TestCase
                     'petTypes',
                 ],
             ]);
+    }
+
+    public function test_seller_can_update_and_delete_own_product_with_image_while_blocking_other_sellers(): void
+    {
+        Storage::fake('public');
+
+        $owner = User::factory()->seller()->create();
+        $ownerStore = Store::factory()->create(['user_id' => $owner->id]);
+        $otherSeller = User::factory()->seller()->create();
+        Store::factory()->create(['user_id' => $otherSeller->id]);
+
+        $category = Category::factory()->create(['name' => 'Makanan', 'slug' => 'makanan']);
+        $petType = PetType::factory()->create(['name' => 'Kucing', 'slug' => 'kucing']);
+        $product = Product::factory()->create([
+            'store_id' => $ownerStore->id,
+            'category_id' => $category->id,
+            'pet_type_id' => $petType->id,
+            'price' => 50000,
+            'stock' => 10,
+        ]);
+
+        $this->actingAs($otherSeller, 'api')
+            ->patchJson("/api/seller/products/{$product->id}", ['price' => 1000])
+            ->assertForbidden();
+
+        $updateResponse = $this->actingAs($owner, 'api')
+            ->post("/api/seller/products/{$product->id}", [
+                '_method' => 'PATCH',
+                'name' => 'Pakan Kucing Premium Revisi',
+                'price' => 75000,
+                'stock' => 25,
+                'image' => UploadedFile::fake()->image('pakan.jpg'),
+            ], ['Accept' => 'application/json']);
+
+        $updateResponse->assertOk()
+            ->assertJsonPath('data.name', 'Pakan Kucing Premium Revisi')
+            ->assertJsonPath('data.price', 75000)
+            ->assertJsonPath('data.stock', 25);
+
+        $this->assertStringStartsWith('/storage/products/', (string) $updateResponse->json('data.imageUrl'));
+
+        $this->actingAs($otherSeller, 'api')
+            ->deleteJson("/api/seller/products/{$product->id}")
+            ->assertForbidden();
+
+        $this->actingAs($owner, 'api')
+            ->deleteJson("/api/seller/products/{$product->id}")
+            ->assertOk();
+
+        $this->assertSoftDeleted('products', ['id' => $product->id]);
     }
 
     /**

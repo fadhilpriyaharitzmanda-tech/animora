@@ -401,6 +401,40 @@ export async function fetchMeApi() {
     return { ok: false, status: 0, data: null };
 }
 
+export async function updateProfileApi(payload) {
+    if (!hasAuthToken()) {
+        return { ok: false, source: 'local', message: 'Silakan login terlebih dahulu.' };
+    }
+    try {
+        const res = await requestJson('/me', {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        });
+        if (res?.data) {
+            saveAuthSession(res.data);
+            return { ok: true, data: res.data, source: 'api', message: res.message };
+        }
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
+    return { ok: false, source: 'local' };
+}
+
+export async function updatePasswordApi(payload) {
+    if (!hasAuthToken()) {
+        return { ok: false, source: 'local', message: 'Silakan login terlebih dahulu.' };
+    }
+    try {
+        const res = await requestJson('/password', {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        });
+        return { ok: true, source: 'api', message: res?.message || 'Kata sandi diperbarui.' };
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
+}
+
 export async function fetchWorkspaceApi({ includeAdmin = false } = {}) {
     if (!hasAuthToken()) {
         return { ok: false, status: 401, data: null };
@@ -968,17 +1002,68 @@ export async function submitStoreDisputeApi(storeOrderId, { reason, description 
 
 export async function fetchConsultationsApi() {
     if (!hasAuthToken()) {
-        return { data: [], source: 'local' };
+        return { ok: false, data: [], source: 'local' };
     }
     try {
         const res = await requestJson('/consultations');
         if (Array.isArray(res?.data)) {
-            return { data: res.data, source: 'api' };
+            return { ok: true, data: res.data, source: 'api' };
         }
-    } catch {
-        // Fallback offline
+    } catch (err) {
+        return { ok: false, status: err?.status || 0, data: [], source: 'api', message: err?.message || '' };
     }
-    return { data: [], source: 'local' };
+    return { ok: false, data: [], source: 'local' };
+}
+
+export async function fetchConsultationMessagesApi(consultationId) {
+    if (!hasAuthToken() || !consultationId) {
+        return { ok: false, data: [], source: 'local' };
+    }
+    try {
+        const res = await requestJson(`/consultations/${consultationId}/messages`);
+        if (Array.isArray(res?.data)) {
+            return { ok: true, data: res.data, source: 'api' };
+        }
+    } catch (err) {
+        return { ok: false, status: err?.status || 0, data: [], source: 'api', message: err?.message || '' };
+    }
+    return { ok: false, data: [], source: 'local' };
+}
+
+export async function updateConsultationStateApi(consultationId, payload) {
+    if (!hasAuthToken() || !consultationId) {
+        return { ok: false, source: 'local' };
+    }
+    try {
+        const res = await requestJson(`/consultations/${consultationId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        });
+        if (res?.data) {
+            return { ok: true, data: res.data, source: 'api' };
+        }
+    } catch (err) {
+        return { ok: false, status: err?.status || 0, source: 'api', message: err?.message || '' };
+    }
+    return { ok: false, source: 'local' };
+}
+
+export async function payConsultationApi(consultationId, paymentMethod = 'qris') {
+    if (!hasAuthToken() || !consultationId) {
+        return { ok: false, source: 'local', message: 'Silakan login terlebih dahulu.' };
+    }
+    try {
+        const res = await requestJson(`/consultations/${consultationId}/pay`, {
+            method: 'POST',
+            body: JSON.stringify({ payment_method: paymentMethod }),
+        });
+        if (res?.data) {
+            return { ok: true, data: res.data, source: 'api', message: res.message };
+        }
+    } catch (err) {
+        return { ok: false, status: err?.status || 0, source: 'api', message: err?.message || 'Pembayaran gagal.' };
+    }
+    return { ok: false, source: 'local', message: 'Pembayaran gagal diproses.' };
 }
 
 export async function createConsultationApi(payload) {
@@ -1060,34 +1145,37 @@ export async function updateSellerStoreApi(payload) {
     }
 }
 
+function buildSellerProductBody(payload, extraFields = {}) {
+    const hasFiles = payload?.image instanceof File || payload?.doctor_label_image instanceof File;
+    if (!hasFiles) {
+        return {
+            method: null,
+            body: JSON.stringify({ ...payload, ...extraFields }),
+        };
+    }
+
+    const formData = new FormData();
+    Object.entries({ ...payload, ...extraFields }).forEach(([key, val]) => {
+        if (val === undefined || val === null || val === '') return;
+        if (typeof val === 'boolean') {
+            formData.append(key, val ? '1' : '0');
+        } else if (typeof val === 'object' && !(val instanceof File)) {
+            Object.entries(val).forEach(([subK, subV]) => {
+                formData.append(`${key}[${subK}]`, String(subV));
+            });
+        } else {
+            formData.append(key, val);
+        }
+    });
+    return { method: 'POST', body: formData };
+}
+
 export async function createSellerProductApi(payload) {
     if (!hasAuthToken()) {
         return { ok: false, source: 'local' };
     }
     try {
-        const hasFiles =
-            payload?.image instanceof File || payload?.doctor_label_image instanceof File;
-        let body;
-
-        if (hasFiles) {
-            const formData = new FormData();
-            Object.entries(payload).forEach(([key, val]) => {
-                if (val === undefined || val === null || val === '') return;
-                if (typeof val === 'boolean') {
-                    formData.append(key, val ? '1' : '0');
-                } else if (typeof val === 'object' && !(val instanceof File)) {
-                    Object.entries(val).forEach(([subK, subV]) => {
-                        formData.append(`${key}[${subK}]`, String(subV));
-                    });
-                } else {
-                    formData.append(key, val);
-                }
-            });
-            body = formData;
-        } else {
-            body = JSON.stringify(payload);
-        }
-
+        const { body } = buildSellerProductBody(payload);
         const res = await requestJson('/seller/products', {
             method: 'POST',
             body,
@@ -1099,6 +1187,40 @@ export async function createSellerProductApi(payload) {
         return { ok: false, source: 'api', message: err.message };
     }
     return { ok: false, source: 'local' };
+}
+
+export async function updateSellerProductApi(productId, payload) {
+    if (!hasAuthToken() || typeof productId !== 'number') {
+        return { ok: false, source: 'local', message: 'Sesi login penjual diperlukan.' };
+    }
+    try {
+        const hasImageFile = payload?.image instanceof File;
+        const { body } = buildSellerProductBody(payload, hasImageFile ? { _method: 'PATCH' } : {});
+        const res = await requestJson(`/seller/products/${productId}`, {
+            method: hasImageFile ? 'POST' : 'PATCH',
+            body,
+        });
+        if (res?.data) {
+            return { ok: true, data: res.data, source: 'api', message: res.message };
+        }
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
+    return { ok: false, source: 'local' };
+}
+
+export async function deleteSellerProductApi(productId) {
+    if (!hasAuthToken() || typeof productId !== 'number') {
+        return { ok: false, source: 'local', message: 'Sesi login penjual diperlukan.' };
+    }
+    try {
+        const res = await requestJson(`/seller/products/${productId}`, {
+            method: 'DELETE',
+        });
+        return { ok: true, source: 'api', message: res?.message || 'Produk berhasil dihapus.' };
+    } catch (err) {
+        return { ok: false, source: 'api', message: err.message };
+    }
 }
 
 export async function processSellerOrderApi(storeOrderId) {

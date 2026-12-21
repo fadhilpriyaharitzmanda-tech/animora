@@ -29,7 +29,7 @@ class ConsultationResource extends JsonResource
             'petInfo' => $this->pet_name_type,
             'petNameType' => $this->pet_name_type,
             'notes' => $this->notes,
-            'schedule' => $this->scheduled_at?->translatedFormat('D, j M Y · H.i').' WIB',
+            'schedule' => $this->scheduled_at?->timezone('Asia/Jakarta')->translatedFormat('D, j M Y · H.i').' WIB',
             'scheduledAt' => $this->scheduled_at?->toIso8601String(),
             'startedAt' => $this->started_at?->toIso8601String(),
             'endedAt' => $this->ended_at?->toIso8601String(),
@@ -55,33 +55,7 @@ class ConsultationResource extends JsonResource
                 'visual' => $this->expertProfile?->visual_key,
             ]),
             'aiDiagnosis' => $this->whenLoaded('aiDiagnosis', fn () => $this->aiDiagnosis ? new AiDiagnosisResource($this->aiDiagnosis) : null),
-            'messages' => $this->whenLoaded('messages', function () {
-                return $this->messages->map(function ($message) {
-                    $product = $message->relationLoaded('recommendedProduct') ? $message->recommendedProduct : null;
-
-                    return [
-                        'id' => $message->id,
-                        'senderId' => $message->sender_id,
-                        'sender' => $message->sender_role,
-                        'senderRole' => $message->sender_role,
-                        'type' => $message->message_type === 'product_recommendation' ? 'recommendation' : $message->message_type,
-                        'messageType' => $message->message_type,
-                        'text' => $message->message,
-                        'message' => $message->message,
-                        'productName' => $product?->name,
-                        'productPrice' => $product?->price,
-                        'isMedicine' => (bool) $product?->is_medicine,
-                        'labelNumber' => $product && $product->relationLoaded('medicineDetail')
-                            ? ($product->medicineDetail?->doctor_label_number ?? '')
-                            : '',
-                        'aiDiagnosisId' => $message->ai_diagnosis_id,
-                        'recommendedProductId' => $message->recommended_product_id,
-                        'time' => $message->created_at?->format('H.i').' WIB',
-                        'readAt' => $message->read_at?->toIso8601String(),
-                        'createdAt' => $message->created_at?->toIso8601String(),
-                    ];
-                })->values()->all();
-            }),
+            'messages' => ConsultationMessageResource::collection($this->whenLoaded('messages')),
             'updatedAt' => $this->updated_at?->diffForHumans() ?? $this->updated_at?->toIso8601String(),
         ];
     }

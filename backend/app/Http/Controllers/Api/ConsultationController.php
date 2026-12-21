@@ -9,6 +9,7 @@ use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreConsultationRequest;
+use App\Http\Resources\ConsultationMessageResource;
 use App\Http\Resources\ConsultationResource;
 use App\Models\AiDiagnosis;
 use App\Models\Consultation;
@@ -20,7 +21,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ConsultationController extends Controller
 {
@@ -159,21 +162,42 @@ class ConsultationController extends Controller
             ->update(['read_at' => now()]);
 
         $consultation->load([
-            'messages' => fn ($q) => $q->orderBy('created_at')->orderBy('id'),
+            'messages' => fn ($q) => $q->with([
+                'recommendedProduct:id,name,price,is_medicine',
+                'recommendedProduct.medicineDetail:id,product_id,doctor_label_number',
+            ])->orderBy('created_at')->orderBy('id'),
         ]);
 
         return response()->json([
-            'data' => $consultation->messages->map(fn (ConsultationMessage $msg) => [
-                'id' => $msg->id,
-                'senderId' => $msg->sender_id,
-                'senderRole' => $msg->sender_role,
-                'messageType' => $msg->message_type,
-                'message' => $msg->message,
-                'aiDiagnosisId' => $msg->ai_diagnosis_id,
-                'recommendedProductId' => $msg->recommended_product_id,
-                'readAt' => $msg->read_at?->toIso8601String(),
-                'createdAt' => $msg->created_at?->toIso8601String(),
-            ])->values()->all(),
+            'data' => ConsultationMessageResource::collection($consultation->messages),
+        ]);
+    }
+
+    /**
+     * Update inbox organization state (archived/follow-up) for the consultation owner.
+     */
+    public function updateState(Request $request, Consultation $consultation): JsonResponse
+    {
+        Gate::authorize('payAsBuyer', $consultation);
+
+        $validated = $request->validate([
+            'is_archived_by_user' => ['sometimes', 'boolean'],
+            'is_follow_up' => ['sometimes', 'boolean'],
+        ]);
+
+        $consultation->update($validated);
+        $consultation->load([
+            'user:id,name',
+            'expertProfile.user:id,name',
+            'aiDiagnosis.recommendedProducts',
+            'messages' => fn ($q) => $q->with([
+                'recommendedProduct:id,name,price,is_medicine',
+                'recommendedProduct.medicineDetail:id,product_id,doctor_label_number',
+            ])->orderBy('created_at')->orderBy('id'),
+        ]);
+
+        return response()->json([
+            'data' => new ConsultationResource($consultation),
         ]);
     }
 
@@ -197,7 +221,10 @@ class ConsultationController extends Controller
             : null;
 
         $user = $request->user();
-        $senderRole = $user->hasRole(UserRole::Expert) ? 'expert' : 'user';
+        $consultation->loadMissing('expertProfile:id,user_id');
+        $senderRole = $user->hasRole(UserRole::Expert) && $consultation->expertProfile?->user_id === $user->id
+            ? 'expert'
+            : 'user';
 
         $message = DB::transaction(function () use ($consultation, $user, $senderRole, $validated, $attachmentPath): ConsultationMessage {
             $msg = $consultation->messages()->create([
@@ -219,28 +246,26 @@ class ConsultationController extends Controller
             'recommendedProduct:id,name,price,is_medicine',
             'recommendedProduct.medicineDetail:id,product_id,doctor_label_number',
         ]);
-        $product = $message->recommendedProduct;
 
         return response()->json([
-            'data' => [
-                'id' => $message->id,
-                'senderId' => $message->sender_id,
-                'sender' => $message->sender_role,
-                'senderRole' => $message->sender_role,
-                'type' => $message->message_type === 'product_recommendation' ? 'recommendation' : $message->message_type,
-                'messageType' => $message->message_type,
-                'text' => $message->message,
-                'message' => $message->message,
-                'productName' => $product?->name,
-                'productPrice' => $product?->price,
-                'isMedicine' => (bool) $product?->is_medicine,
-                'labelNumber' => $product?->medicineDetail?->doctor_label_number ?? '',
-                'aiDiagnosisId' => $message->ai_diagnosis_id,
-                'recommendedProductId' => $message->recommended_product_id,
-                'time' => $message->created_at?->format('H.i').' WIB',
-                'createdAt' => $message->created_at?->toIso8601String(),
-            ],
+            'data' => new ConsultationMessageResource($message),
         ], 201);
+    }
+
+    /**
+     * Stream a signed consultation photo attachment from private local storage.
+     */
+    public function attachment(Consultation $consultation, ConsultationMessage $message): StreamedResponse
+    {
+        if (
+            $message->consultation_id !== $consultation->id
+            || empty($message->attachment_path)
+            || ! Storage::disk('local')->exists($message->attachment_path)
+        ) {
+            abort(404);
+        }
+
+        return Storage::disk('local')->response($message->attachment_path);
     }
 
     /**

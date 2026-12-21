@@ -1,11 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { formatRupiah } from '../data/animoraData';
 import {
     checkMidtransStatusApi,
     createMidtransTokenApi,
+    fetchConsultationsApi,
     hasAuthToken,
     loadMidtransSnapScript,
+    payConsultationApi,
     payOrderApi,
+    updatePasswordApi,
+    updateProfileApi,
 } from '../services/api';
 import {
     BagIcon,
@@ -33,6 +37,16 @@ const STATUS_LABEL = {
     diproses: 'Diproses Toko',
     dikirim: 'Dalam Pengiriman',
     selesai: 'Selesai',
+    dibatalkan: 'Dibatalkan',
+};
+
+const CONSULTATION_STATUS_LABEL = {
+    pengajuan: 'Menunggu Persetujuan Pakar',
+    disetujui_pakar: 'Disetujui Pakar · Siap Dibayar',
+    menunggu_pembayaran: 'Menunggu Pembayaran',
+    aktif: 'Sesi Aktif',
+    selesai: 'Selesai',
+    ditolak: 'Ditolak',
     dibatalkan: 'Dibatalkan',
 };
 
@@ -72,14 +86,35 @@ export default function UserOrdersPage({
     onOpenAiScan,
     onConsultScanWithExpert,
     onOrderUpdated,
+    onUserUpdated,
+    onOpenExpertChat,
     onNotifyToast,
     onNavigatePath,
 }) {
-    const [activeTab, setActiveTab] = useState(initialTab); // 'orders' | 'ai-history' | 'wishlist' | 'profile'
+    const [activeTab, setActiveTab] = useState(initialTab); // 'orders' | 'consultations' | 'ai-history' | 'wishlist' | 'profile'
     const [statusFilter, setStatusFilter] = useState('semua');
     const [disputeTarget, setDisputeTarget] = useState(null);
     const [disputeReason, setDisputeReason] = useState('');
     const [actionNotice, setActionNotice] = useState('');
+
+    // Consultations & Hire Bookings states
+    const [consultations, setConsultations] = useState([]);
+    const [loadingConsultations, setLoadingConsultations] = useState(false);
+    const [payingConsultationId, setPayingConsultationId] = useState(null);
+
+    // Account Profile & Password states
+    const [profileForm, setProfileForm] = useState({
+        name: currentUser?.name || '',
+        phone: currentUser?.phone || '',
+        city: currentUser?.city || '',
+    });
+    const [isSavingProfile, setIsSavingProfile] = useState(false);
+    const [passwordForm, setPasswordForm] = useState({
+        current_password: '',
+        password: '',
+        password_confirmation: '',
+    });
+    const [isSavingPassword, setIsSavingPassword] = useState(false);
 
     // Profile Address Editor states
     const [editingAddressId, setEditingAddressId] = useState(null);
@@ -96,11 +131,119 @@ export default function UserOrdersPage({
     });
     const [isSavingAddress, setIsSavingAddress] = useState(false);
 
-    React.useEffect(() => {
-        if (initialTab) {
-            setActiveTab(initialTab);
-        }
+    useEffect(() => {
+        setActiveTab(initialTab);
     }, [initialTab]);
+
+    useEffect(() => {
+        setProfileForm({
+            name: currentUser?.name || '',
+            phone: currentUser?.phone || '',
+            city: currentUser?.city || '',
+        });
+    }, [currentUser?.id, currentUser?.name, currentUser?.phone, currentUser?.city]);
+
+    const loadConsultations = async () => {
+        if (!hasAuthToken()) return;
+        setLoadingConsultations(true);
+        const res = await fetchConsultationsApi();
+        setLoadingConsultations(false);
+        if (res.ok && Array.isArray(res.data)) {
+            setConsultations(res.data);
+        }
+    };
+
+    useEffect(() => {
+        if (currentUser?.id && hasAuthToken()) {
+            loadConsultations();
+        }
+    }, [currentUser?.id]);
+
+    useEffect(() => {
+        if (activeTab === 'consultations' && hasAuthToken()) {
+            loadConsultations();
+        }
+    }, [activeTab]);
+
+    const handlePayConsultation = async (consultationId) => {
+        setPayingConsultationId(consultationId);
+        const res = await payConsultationApi(consultationId, 'qris');
+        setPayingConsultationId(null);
+
+        if (!res.ok || !res.data) {
+            setActionNotice(res.message || 'Gagal memproses pembayaran konsultasi.');
+            return;
+        }
+
+        setConsultations((prev) =>
+            prev.map((item) => (item.id === consultationId ? { ...item, ...res.data } : item))
+        );
+        if (onNotifyToast) {
+            onNotifyToast({
+                title: 'Pembayaran layanan pakar berhasil',
+                subtitle: `${res.data.code} sekarang aktif.`,
+                icon: 'check',
+            });
+        } else {
+            setActionNotice(`Pembayaran ${res.data.code} berhasil dan sesi pendampingan kini aktif.`);
+        }
+    };
+
+    const handleSaveAccountProfile = async (e) => {
+        e.preventDefault();
+        if (!profileForm.name.trim()) {
+            setActionNotice('Nama lengkap tidak boleh kosong.');
+            return;
+        }
+        setIsSavingProfile(true);
+        const res = await updateProfileApi({
+            name: profileForm.name.trim(),
+            phone: profileForm.phone.trim(),
+            city: profileForm.city.trim(),
+        });
+        setIsSavingProfile(false);
+
+        if (!res.ok || !res.data) {
+            setActionNotice(res.message || 'Gagal memperbarui profil akun.');
+            return;
+        }
+        onUserUpdated?.(res.data);
+        if (onNotifyToast) {
+            onNotifyToast({
+                title: 'Profil berhasil diperbarui',
+                subtitle: res.data.name,
+                icon: 'check',
+            });
+        } else {
+            setActionNotice('Profil akun Anda berhasil disimpan.');
+        }
+    };
+
+    const handleSavePassword = async (e) => {
+        e.preventDefault();
+        if (!passwordForm.password || passwordForm.password !== passwordForm.password_confirmation) {
+            setActionNotice('Konfirmasi kata sandi baru tidak cocok.');
+            return;
+        }
+        setIsSavingPassword(true);
+        const res = await updatePasswordApi(passwordForm);
+        setIsSavingPassword(false);
+
+        if (!res.ok) {
+            setActionNotice(res.message || 'Gagal memperbarui kata sandi.');
+            return;
+        }
+        setPasswordForm({ current_password: '', password: '', password_confirmation: '' });
+        if (onNotifyToast) {
+            onNotifyToast({
+                title: 'Kata sandi diperbarui',
+                subtitle: res.message,
+                icon: 'check',
+            });
+        } else {
+            setActionNotice(res.message || 'Kata sandi akun berhasil diperbarui.');
+        }
+    };
 
     React.useEffect(() => {
         if (savedAddresses.length === 0 && !editingAddressId) {
@@ -234,9 +377,10 @@ export default function UserOrdersPage({
                     </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 sm:gap-3">
                     {[
                         { label: 'Pesanan', value: orders.length, tab: 'orders' },
+                        { label: 'Hire & Chat', value: consultations.length, tab: 'consultations' },
                         { label: 'Hasil AI', value: aiHistory.length, tab: 'ai-history' },
                         { label: 'Wishlist', value: wishlistProducts.length, tab: 'wishlist' },
                         { label: 'Alamat', value: savedAddresses.length, tab: 'profile' },
@@ -269,6 +413,7 @@ export default function UserOrdersPage({
                 <div role="tablist" aria-label="Kategori aktivitas akun" className="flex flex-wrap gap-2">
                     {[
                         { id: 'orders', label: 'Riwayat Pesanan', icon: BagIcon },
+                        { id: 'consultations', label: 'Konsultasi & Hire', icon: ChatIcon },
                         { id: 'profile', label: 'Profil & Alamat', icon: UserIcon },
                         { id: 'ai-history', label: 'Riwayat Mora AI', icon: HistoryIcon },
                         { id: 'wishlist', label: 'Wishlist Saya', icon: HeartIcon },
@@ -493,7 +638,7 @@ export default function UserOrdersPage({
                                                         >
                                                             <div className="flex min-w-0 items-center gap-3">
                                                                 <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#EAECEF]">
-                                                                    <ProductVisual type={item.visual} className="h-full w-full" />
+                                                                    <ProductVisual type={item.visual} imageUrl={item.imageUrl} className="h-full w-full" />
                                                                 </div>
                                                                 <div className="min-w-0">
                                                                     <p className="truncate text-[13.5px] font-semibold text-[#111111]">
@@ -690,6 +835,7 @@ export default function UserOrdersPage({
                                     >
                                         <ProductVisual
                                             type={product.visual}
+                                            imageUrl={product.imageUrl}
                                             className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
                                         />
                                     </button>
@@ -739,26 +885,246 @@ export default function UserOrdersPage({
                 </section>
             )}
 
+            {/* Tab: Konsultasi & Hire Pakar */}
+            {activeTab === 'consultations' && (
+                <section className="mt-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="text-[16px] font-bold text-[#111111]">
+                                Pengajuan Hire &amp; Riwayat Konsultasi Pakar
+                            </h2>
+                            <p className="text-[12.5px] text-[#595959]">
+                                Pantau persetujuan Hire oleh Ahli Pakar dan selesaikan pembayaran sesi di sini.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => onNavigatePath('/pakar')}
+                            className="min-h-[38px] rounded-full border border-[#E5E5E5] bg-white px-4 text-[12px] font-semibold text-[#111111] hover:border-[#111111]"
+                        >
+                            Cari Ahli Pakar
+                        </button>
+                    </div>
+
+                    {loadingConsultations ? (
+                        <div className="rounded-2xl border border-[#E5E5E5] bg-white p-10 text-center text-[13px] text-[#595959]">
+                            Memuat data konsultasi dan pengajuan hire...
+                        </div>
+                    ) : consultations.length === 0 ? (
+                        <div className="rounded-2xl border border-[#E5E5E5] bg-white p-12 text-center">
+                            <p className="text-[15px] font-semibold text-[#111111]">
+                                Belum ada sesi konsultasi atau pengajuan Hire
+                            </p>
+                            <p className="mt-1.5 text-[13px] text-[#595959]">
+                                Pilih ahli pakar hewan peliharaan untuk mulai chat atau mengajukan pendampingan terjadwal.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => onNavigatePath('/pakar')}
+                                className="mt-5 min-h-[42px] rounded-full bg-[#111111] px-6 text-[13px] font-medium text-white"
+                            >
+                                Buka Direktori Pakar
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="space-y-4">
+                            {consultations.map((c) => {
+                                const canPayHire =
+                                    c.type === 'hire' &&
+                                    c.paymentStatus !== 'paid' &&
+                                    (c.status === 'disetujui_pakar' || c.status === 'menunggu_pembayaran');
+                                const isPaying = payingConsultationId === c.id;
+
+                                return (
+                                    <article
+                                        key={c.id}
+                                        className="rounded-2xl border border-[#E5E5E5] bg-white p-5 transition-colors hover:border-[#D4D4D4]"
+                                    >
+                                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F0F0F0] pb-4">
+                                            <div>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="rounded-full bg-[#111111] px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
+                                                        {c.type === 'hire' ? 'Hire Pendampingan' : 'Chat Konsultasi'}
+                                                    </span>
+                                                    <span className="text-[12px] font-semibold text-[#595959]">{c.code}</span>
+                                                </div>
+                                                <h3 className="mt-1.5 text-[15.5px] font-bold text-[#111111]">
+                                                    {c.expert?.name || 'Ahli Pakar Animora'}
+                                                </h3>
+                                                <p className="text-[12.5px] text-[#595959]">
+                                                    {c.expert?.specialty || 'Konsultasi Hewan'} · {c.petNameType || c.petInfo}
+                                                </p>
+                                            </div>
+
+                                            <div className="text-left sm:text-right">
+                                                <span className="inline-flex rounded-full bg-[#F5F5F5] px-3 py-1 text-[11.5px] font-semibold text-[#111111]">
+                                                    {CONSULTATION_STATUS_LABEL[c.status] || c.status}
+                                                </span>
+                                                <p className="mt-1.5 text-[14px] font-bold text-[#111111]">
+                                                    {formatRupiah(c.fee)}
+                                                    <span className="ml-1.5 text-[11px] font-medium text-[#595959]">
+                                                        ({c.paymentStatus === 'paid' ? 'Lunas' : 'Belum Dibayar'})
+                                                    </span>
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+                                            <div className="space-y-1 text-[#595959]">
+                                                {c.scheduledAt && (
+                                                    <p>
+                                                        Jadwal: <strong className="text-[#111111]">{c.schedule}</strong>
+                                                    </p>
+                                                )}
+                                                {c.notes && <p className="whitespace-pre-line">{c.notes}</p>}
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {canPayHire && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isPaying}
+                                                        onClick={() => handlePayConsultation(c.id)}
+                                                        className="min-h-[38px] rounded-full bg-[#111111] px-5 text-[12px] font-semibold text-white hover:bg-[#2B2B2B] disabled:opacity-60"
+                                                    >
+                                                        {isPaying
+                                                            ? 'Memproses...'
+                                                            : `Bayar Biaya Hire (${formatRupiah(c.fee)})`}
+                                                    </button>
+                                                )}
+                                                {c.type === 'chat' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onOpenExpertChat?.(c.expert)}
+                                                        className="min-h-[38px] rounded-full border border-[#E5E5E5] bg-white px-4 text-[12px] font-semibold text-[#111111] hover:border-[#111111]"
+                                                    >
+                                                        Buka Ruang Chat
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </article>
+                                );
+                            })}
+                        </div>
+                    )}
+                </section>
+            )}
+
             {/* Tab 4: Profil & Alamat Pengiriman */}
             {activeTab === 'profile' && (
                 <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
                     <div className="space-y-4 lg:col-span-5">
-                        <div className="rounded-2xl border border-[#E5E5E5] bg-white p-5">
-                            <p className="text-[11.5px] font-semibold uppercase tracking-wider text-[#595959]">
-                                Informasi Akun
-                            </p>
-                            <p className="mt-2 text-[17px] font-bold text-[#111111]">
-                                {currentUser?.name || 'Pengguna Animora'}
-                            </p>
-                            <p className="mt-0.5 text-[13px] text-[#595959]">
-                                {currentUser?.email || 'Silakan login untuk menyinkronkan alamat.'}
-                            </p>
-                            {currentUser?.roleLabel && (
-                                <span className="mt-3 inline-flex rounded-full bg-[#F5F5F5] px-3 py-1 text-[11.5px] font-semibold text-[#111111]">
-                                    {currentUser.roleLabel}
-                                </span>
+                        <form onSubmit={handleSaveAccountProfile} className="space-y-3 rounded-2xl border border-[#E5E5E5] bg-white p-5">
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-[11.5px] font-semibold uppercase tracking-wider text-[#595959]">
+                                    Informasi Akun
+                                </p>
+                                {currentUser?.roleLabel && (
+                                    <span className="inline-flex rounded-full bg-[#F5F5F5] px-3 py-0.5 text-[11px] font-semibold text-[#111111]">
+                                        {currentUser.roleLabel}
+                                    </span>
+                                )}
+                            </div>
+
+                            <p className="text-[12.5px] text-[#595959]">{currentUser?.email}</p>
+
+                            <div>
+                                <label htmlFor="profile-name" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                    Nama Lengkap
+                                </label>
+                                <input
+                                    id="profile-name"
+                                    type="text"
+                                    required
+                                    value={profileForm.name}
+                                    onChange={(e) => setProfileForm((p) => ({ ...p, name: e.target.value }))}
+                                    className="min-h-[40px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                    <label htmlFor="profile-phone" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                        Nomor WhatsApp
+                                    </label>
+                                    <input
+                                        id="profile-phone"
+                                        type="text"
+                                        value={profileForm.phone}
+                                        onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))}
+                                        placeholder="0812..."
+                                        className="min-h-[40px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                    />
+                                </div>
+                                <div>
+                                    <label htmlFor="profile-city" className="mb-1 block text-[11.5px] font-semibold text-[#111111]">
+                                        Kota Domisili
+                                    </label>
+                                    <input
+                                        id="profile-city"
+                                        type="text"
+                                        value={profileForm.city}
+                                        onChange={(e) => setProfileForm((p) => ({ ...p, city: e.target.value }))}
+                                        placeholder="Jakarta / Bandung"
+                                        className="min-h-[40px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                    />
+                                </div>
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={isSavingProfile}
+                                className="min-h-[40px] w-full rounded-xl bg-[#111111] px-4 text-[12.5px] font-semibold text-white hover:bg-[#2B2B2B] disabled:opacity-60"
+                            >
+                                {isSavingProfile ? 'Menyimpan...' : 'Simpan Profil Akun'}
+                            </button>
+                        </form>
+
+                        <form onSubmit={handleSavePassword} className="space-y-3 rounded-2xl border border-[#E5E5E5] bg-white p-5">
+                            <h2 className="text-[14px] font-semibold text-[#111111]">
+                                Ubah Kata Sandi Akun
+                            </h2>
+                            {currentUser?.hasPassword !== false && (
+                                <input
+                                    type="password"
+                                    required
+                                    value={passwordForm.current_password}
+                                    onChange={(e) =>
+                                        setPasswordForm((p) => ({ ...p, current_password: e.target.value }))
+                                    }
+                                    placeholder="Kata sandi saat ini"
+                                    className="min-h-[40px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                                />
                             )}
-                        </div>
+                            <input
+                                type="password"
+                                required
+                                minLength={6}
+                                value={passwordForm.password}
+                                onChange={(e) => setPasswordForm((p) => ({ ...p, password: e.target.value }))}
+                                placeholder="Kata sandi baru (min. 6 karakter)"
+                                className="min-h-[40px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                            />
+                            <input
+                                type="password"
+                                required
+                                minLength={6}
+                                value={passwordForm.password_confirmation}
+                                onChange={(e) =>
+                                    setPasswordForm((p) => ({ ...p, password_confirmation: e.target.value }))
+                                }
+                                placeholder="Konfirmasi kata sandi baru"
+                                className="min-h-[40px] w-full rounded-xl bg-[#F5F5F5] px-3.5 text-[13px] text-[#111111]"
+                            />
+                            <button
+                                type="submit"
+                                disabled={isSavingPassword}
+                                className="min-h-[40px] w-full rounded-xl border border-[#111111] bg-white px-4 text-[12.5px] font-semibold text-[#111111] transition-colors hover:bg-[#111111] hover:text-white disabled:opacity-60"
+                            >
+                                {isSavingPassword ? 'Memperbarui...' : 'Perbarui Kata Sandi'}
+                            </button>
+                        </form>
 
                         <div className="rounded-2xl border border-[#E5E5E5] bg-white p-5">
                             <h2 className="text-[14px] font-semibold text-[#111111]">

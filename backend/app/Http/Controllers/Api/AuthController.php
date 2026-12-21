@@ -261,6 +261,72 @@ class AuthController extends Controller
     }
 
     /**
+     * Update basic account profile details for the authenticated user.
+     */
+    public function updateProfile(Request $request, CatalogCacheService $catalogCache): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:120'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'city' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $user->update([
+            'name' => trim($validated['name']),
+            'phone' => isset($validated['phone']) ? trim((string) $validated['phone']) ?: null : $user->phone,
+            'city' => isset($validated['city']) ? trim((string) $validated['city']) ?: null : $user->city,
+        ]);
+
+        if ($user->role === UserRole::Expert) {
+            $catalogCache->forgetExperts();
+        }
+
+        $fresh = $user->fresh();
+        $this->loadRoleProfile($fresh);
+
+        return response()->json([
+            'data' => $this->formatUserPayload($fresh),
+            'message' => 'Profil akun berhasil diperbarui.',
+        ]);
+    }
+
+    /**
+     * Change or set account password for the authenticated user.
+     */
+    public function updatePassword(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $rules = [
+            'password' => ['required', 'string', 'min:6', 'max:150', 'confirmed'],
+        ];
+
+        if ($user->password !== null) {
+            $rules['current_password'] = ['required', 'string'];
+        }
+
+        $validated = $request->validate($rules);
+
+        if ($user->password !== null && ! Hash::check((string) $validated['current_password'], $user->password)) {
+            return response()->json([
+                'message' => 'Kata sandi saat ini tidak sesuai.',
+            ], 422);
+        }
+
+        $user->update([
+            'password' => $validated['password'],
+        ]);
+
+        return response()->json([
+            'message' => 'Kata sandi akun berhasil diperbarui.',
+        ]);
+    }
+
+    /**
      * Return user profile, workspace lists, and optional Admin dashboard bundle in one request.
      */
     public function workspace(
@@ -867,6 +933,7 @@ class AuthController extends Controller
             'role' => $user->role->value,
             'roleLabel' => $user->role->label(),
             'authProvider' => $user->auth_provider ?? 'email',
+            'hasPassword' => $user->password !== null,
             'city' => $user->city,
             'phone' => $user->phone,
             'storeId' => $user->store?->id,

@@ -310,7 +310,7 @@ export function ProductDetailDialog({ product, open, onClose, onAddToCart, isWis
         <DialogShell open={open} onClose={onClose} title="Detail Produk" maxWidth="max-w-3xl">
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                 <div className="aspect-square w-full overflow-hidden rounded-2xl bg-[#EAECEF]">
-                    <ProductVisual type={product.visual} className="h-full w-full" />
+                    <ProductVisual type={product.visual} imageUrl={product.imageUrl} className="h-full w-full" />
                 </div>
 
                 <div className="flex flex-col justify-between">
@@ -656,7 +656,7 @@ export function AiScanDialog({
                                         >
                                             <div className="flex min-w-0 items-center gap-3">
                                                 <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-[#EAECEF]">
-                                                    <ProductVisual type={prod.visual} className="h-full w-full" />
+                                                    <ProductVisual type={prod.visual} imageUrl={prod.imageUrl} className="h-full w-full" />
                                                 </div>
                                                 <div className="min-w-0">
                                                     <button
@@ -709,7 +709,7 @@ export function AiScanDialog({
     );
 }
 
-export function ExpertDialog({ open, experts, expert, initialMode = 'chat', attachedScanLabel = '', onClose }) {
+export function ExpertDialog({ open, experts, expert, initialMode = 'chat', attachedScanLabel = '', onClose, onViewConsultations = null }) {
     const [selectedExpertId, setSelectedExpertId] = useState(expert?.id || experts[0]?.id || '');
     const [mode, setMode] = useState(initialMode);
     const [chatInput, setChatInput] = useState('');
@@ -719,11 +719,13 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
     const [hireSchedule, setHireSchedule] = useState('');
     const [hireNotes, setHireNotes] = useState('');
     const [hireFeedback, setHireFeedback] = useState('');
+    const [hireCreatedCode, setHireCreatedCode] = useState('');
 
     useEffect(() => {
         if (expert?.id) setSelectedExpertId(expert.id);
         setMode(initialMode);
         setHireFeedback('');
+        setHireCreatedCode('');
         setChatConsultationId(null);
         const chosen = expert || experts[0];
         if (!chosen) return;
@@ -795,43 +797,48 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
             return;
         }
 
-        if (hasAuthToken() && typeof currentExpert.id === 'number') {
-            const parsedMs = Date.parse(hireSchedule.trim());
-            const scheduledIso = Number.isNaN(parsedMs)
-                ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-                : new Date(parsedMs).toISOString();
-            const combinedNotes = [
-                hireNotes.trim(),
-                Number.isNaN(parsedMs) ? `Jadwal pilihan user: ${hireSchedule.trim()}` : '',
-                attachedScanLabel ? `Lampiran AI Scan: ${attachedScanLabel}` : '',
-            ]
-                .filter(Boolean)
-                .join('\n');
-
-            const res = await createConsultationApi({
-                expert_profile_id: currentExpert.id,
-                type: 'hire',
-                pet_name_type: hirePetName.trim(),
-                notes: combinedNotes,
-                scheduled_at: scheduledIso,
-            });
-
-            if (res.ok && res.data) {
-                setHireFeedback(
-                    `Permintaan hire #${res.data.code} untuk ${currentExpert.name} berhasil diajukan dan menunggu persetujuan pakar.`
-                );
-                setHirePetName('');
-                setHireSchedule('');
-                setHireNotes('');
-                return;
-            }
-            setHireFeedback(res.message || 'Gagal mengajukan permintaan hire pakar.');
+        if (!hasAuthToken()) {
+            setHireFeedback('Silakan masuk akun terlebih dahulu untuk mengajukan Hire Pakar.');
             return;
         }
 
-        setHireFeedback(
-            `Permintaan hire untuk ${currentExpert.name} (${hirePetName} pada ${hireSchedule}) berhasil dicatat sebagai pratinjau.`
-        );
+        if (typeof currentExpert.id !== 'number') {
+            setHireFeedback('Data pakar sedang disinkronkan. Muat ulang halaman lalu coba kembali.');
+            return;
+        }
+
+        const parsedMs = Date.parse(hireSchedule.trim());
+        const scheduledIso = Number.isNaN(parsedMs)
+            ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+            : new Date(parsedMs).toISOString();
+        const combinedNotes = [
+            hireNotes.trim(),
+            Number.isNaN(parsedMs) ? `Jadwal pilihan user: ${hireSchedule.trim()}` : '',
+            attachedScanLabel ? `Lampiran AI Scan: ${attachedScanLabel}` : '',
+        ]
+            .filter(Boolean)
+            .join('\n');
+
+        const res = await createConsultationApi({
+            expert_profile_id: currentExpert.id,
+            type: 'hire',
+            pet_name_type: hirePetName.trim(),
+            notes: combinedNotes,
+            scheduled_at: scheduledIso,
+        });
+
+        if (res.ok && res.data) {
+            setHireCreatedCode(res.data.code || '');
+            setHireFeedback(
+                `Permintaan hire #${res.data.code} untuk ${currentExpert.name} berhasil dikirim. Anda dapat memantau persetujuan & bayar di menu Pesanan → Konsultasi & Hire.`
+            );
+            setHirePetName('');
+            setHireSchedule('');
+            setHireNotes('');
+            return;
+        }
+
+        setHireFeedback(res.message || 'Gagal mengajukan permintaan hire pakar.');
     };
 
     return (
@@ -974,9 +981,21 @@ export function ExpertDialog({ open, experts, expert, initialMode = 'chat', atta
                             />
                         </div>
                         {hireFeedback && (
-                            <p className="rounded-xl bg-[#F5F5F5] p-3 text-[12px] font-medium text-[#111111]">
-                                {hireFeedback}
-                            </p>
+                            <div className="space-y-2 rounded-xl bg-[#F5F5F5] p-3 text-[12px] font-medium text-[#111111]">
+                                <p>{hireFeedback}</p>
+                                {hireCreatedCode && onViewConsultations && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            onClose();
+                                            onViewConsultations();
+                                        }}
+                                        className="inline-flex min-h-[34px] items-center rounded-full bg-[#111111] px-4 text-[11.5px] font-semibold text-white hover:bg-[#2B2B2B]"
+                                    >
+                                        Lihat &amp; Kelola di Konsultasi &amp; Hire
+                                    </button>
+                                )}
+                            </div>
                         )}
                         <button
                             type="submit"
@@ -1054,7 +1073,7 @@ export function CartDrawer({ open, onClose, cartItems, onUpdateQty, onRemoveItem
                                     {group.items.map(({ product, qty }) => (
                                         <div key={product.id} className="flex gap-3 rounded-xl border border-[#E5E5E5] bg-white p-2.5">
                                             <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#EAECEF]">
-                                                <ProductVisual type={product.visual} className="h-full w-full" />
+                                                <ProductVisual type={product.visual} imageUrl={product.imageUrl} className="h-full w-full" />
                                             </div>
                                             <div className="min-w-0 flex-1">
                                                 <p className="truncate text-[12.5px] font-semibold text-[#111111]">{product.name}</p>

@@ -76,7 +76,7 @@ import {
 } from './components/ModalsAndDrawers';
 
 function resolvePageFromPath(pathname) {
-    const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+    const clean = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
     if (clean === '/admin/login') return 'admin-login';
     if (clean === '/admin' || clean === '/admin/verifications') return 'admin-dashboard';
     if (clean === '/login') return 'login';
@@ -98,7 +98,7 @@ function resolvePageFromPath(pathname) {
 }
 
 function resolveProductSlugFromPath(pathname) {
-    const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+    const clean = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
     if (clean.startsWith('/produk/')) {
         return decodeURIComponent(clean.replace(/^\/produk\//, ''));
     }
@@ -106,7 +106,7 @@ function resolveProductSlugFromPath(pathname) {
 }
 
 function resolveExpertIdFromPath(pathname) {
-    const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+    const clean = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
     if (clean.startsWith('/pakar/') && clean !== '/pakar/chat') {
         return decodeURIComponent(clean.replace(/^\/pakar\//, ''));
     }
@@ -114,11 +114,29 @@ function resolveExpertIdFromPath(pathname) {
 }
 
 function resolveArticleSlugFromPath(pathname) {
-    const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+    const clean = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
     if (clean.startsWith('/edukasi/')) {
         return decodeURIComponent(clean.replace(/^\/edukasi\//, ''));
     }
     return '';
+}
+
+function resolveChatLaunchFromLocation(rawPath = null) {
+    if (typeof window === 'undefined' && !rawPath) {
+        return { expertId: null, attachedScanLabel: '' };
+    }
+    const queryString = rawPath
+        ? rawPath.includes('?')
+            ? rawPath.slice(rawPath.indexOf('?'))
+            : ''
+        : window.location.search || '';
+    const params = new URLSearchParams(queryString);
+    const expertParam = params.get('expert');
+    const scanParam = params.get('scan') || '';
+    return {
+        expertId: expertParam && /^\d+$/.test(expertParam) ? Number(expertParam) : expertParam || null,
+        attachedScanLabel: scanParam,
+    };
 }
 
 export default function App() {
@@ -194,7 +212,7 @@ export default function App() {
     const [notificationsOpen, setNotificationsOpen] = useState(false);
     const [activeProduct, setActiveProduct] = useState(null);
     const [aiInitialPreset, setAiInitialPreset] = useState(null);
-    const [chatLaunch, setChatLaunch] = useState({ expertId: null, attachedScanLabel: '' });
+    const [chatLaunch, setChatLaunch] = useState(() => resolveChatLaunchFromLocation());
     const [expertState, setExpertState] = useState({
         open: false,
         expert: null,
@@ -203,13 +221,20 @@ export default function App() {
     });
 
     const navigateToPath = (path) => {
-        if (typeof window !== 'undefined' && window.location.pathname !== path) {
-            window.history.pushState({}, '', path);
+        if (typeof window !== 'undefined') {
+            const currentFull = `${window.location.pathname}${window.location.search || ''}`;
+            if (currentFull !== path) {
+                window.history.pushState({}, '', path);
+            }
         }
-        setActivePage(resolvePageFromPath(path));
+        const nextPage = resolvePageFromPath(path);
+        setActivePage(nextPage);
         setSelectedProductSlug(resolveProductSlugFromPath(path));
         setSelectedArticleSlug(resolveArticleSlugFromPath(path));
         setSelectedExpertId(resolveExpertIdFromPath(path));
+        if (nextPage === 'expert-chat') {
+            setChatLaunch(resolveChatLaunchFromLocation(path));
+        }
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
@@ -276,11 +301,30 @@ export default function App() {
     };
 
     const openExpertChatPage = (expert = null, attachedScanLabel = '') => {
+        const params = new URLSearchParams();
+        if (expert?.id) {
+            params.set('expert', String(expert.id));
+        }
+        if (attachedScanLabel) {
+            params.set('scan', attachedScanLabel);
+        }
+        const targetPath = params.toString() ? `/pakar/chat?${params.toString()}` : '/pakar/chat';
+
         setChatLaunch({
             expertId: expert?.id || null,
             attachedScanLabel: attachedScanLabel || '',
         });
-        navigateToPath('/pakar/chat');
+
+        if (!currentUser || !hasAuthToken()) {
+            setPostLoginPath(targetPath);
+            setAuthGuardNotice(
+                'Silakan masuk terlebih dahulu untuk memulai sesi chat konsultasi dengan Ahli Pakar.'
+            );
+            navigateToPath('/login');
+            return;
+        }
+
+        navigateToPath(targetPath);
     };
 
     const openProductDetailPage = (prod) => {
@@ -346,15 +390,29 @@ export default function App() {
             openExpertChatPage(expert, attachedScanLabel);
             return;
         }
+        if (!currentUser || !hasAuthToken()) {
+            const returnPath =
+                typeof window !== 'undefined'
+                    ? `${window.location.pathname}${window.location.search || ''}`
+                    : '/pakar';
+            setPostLoginPath(returnPath);
+            setAuthGuardNotice('Silakan masuk terlebih dahulu untuk mengajukan layanan Hire Ahli Pakar.');
+            navigateToPath('/login');
+            return;
+        }
         setExpertState({ open: true, expert, mode: 'hire', attachedScanLabel });
     };
 
     useEffect(() => {
         const handlePopState = () => {
-            setActivePage(resolvePageFromPath(window.location.pathname));
+            const nextPage = resolvePageFromPath(window.location.pathname);
+            setActivePage(nextPage);
             setSelectedProductSlug(resolveProductSlugFromPath(window.location.pathname));
             setSelectedArticleSlug(resolveArticleSlugFromPath(window.location.pathname));
             setSelectedExpertId(resolveExpertIdFromPath(window.location.pathname));
+            if (nextPage === 'expert-chat') {
+                setChatLaunch(resolveChatLaunchFromLocation());
+            }
         };
         window.addEventListener('popstate', handlePopState);
         return () => window.removeEventListener('popstate', handlePopState);
@@ -731,8 +789,9 @@ export default function App() {
             navigateToPath(targetPath);
             return;
         }
-        if (currentPathname === '/ai-scan' || currentPathname === '/checkout') {
-            navigateToPath(currentPathname);
+        if (currentPathname === '/ai-scan' || currentPathname === '/checkout' || currentPathname === '/pakar/chat') {
+            const search = typeof window !== 'undefined' ? window.location.search || '' : '';
+            navigateToPath(`${currentPathname}${search}`);
             return;
         }
         redirectByRole(role);
@@ -801,9 +860,16 @@ export default function App() {
         setCartItems([]);
         setDirectCheckoutProduct(null);
         if (
-            ['orders', 'profile', 'checkout', 'ai-scan', 'seller-dashboard', 'expert-dashboard', 'admin-dashboard'].includes(
-                activePage
-            )
+            [
+                'orders',
+                'profile',
+                'checkout',
+                'ai-scan',
+                'expert-chat',
+                'seller-dashboard',
+                'expert-dashboard',
+                'admin-dashboard',
+            ].includes(activePage)
         ) {
             navigateToPath('/');
         }
@@ -1505,15 +1571,36 @@ export default function App() {
                     />
                 )
             ) : activePage === 'expert-chat' ? (
-                <ExpertChatPage
-                    experts={experts}
-                    currentUser={currentUser}
-                    initialExpertId={chatLaunch.expertId}
-                    initialScanLabel={chatLaunch.attachedScanLabel}
-                    onBackToExperts={() => navigateToPath('/pakar')}
-                    onNavigatePath={navigateToPath}
-                    onHireExpert={(expert) => handleExpertAction(expert, 'hire', chatLaunch.attachedScanLabel)}
-                />
+                currentUser && hasValidToken ? (
+                    <ExpertChatPage
+                        experts={experts}
+                        currentUser={currentUser}
+                        initialExpertId={chatLaunch.expertId}
+                        initialScanLabel={chatLaunch.attachedScanLabel}
+                        onBackToExperts={() => navigateToPath('/pakar')}
+                        onNavigatePath={navigateToPath}
+                        onHireExpert={(expert) => handleExpertAction(expert, 'hire', chatLaunch.attachedScanLabel)}
+                    />
+                ) : (
+                    <LoginPage
+                        isAdminRoute={false}
+                        routeNotice={
+                            authGuardNotice ||
+                            'Silakan masuk terlebih dahulu untuk membuka dan menyimpan percakapan chat dengan Ahli Pakar.'
+                        }
+                        onNavigatePath={(targetPath) => {
+                            if (targetPath === '/login' || targetPath === '/register') {
+                                const fullCurrent =
+                                    typeof window !== 'undefined'
+                                        ? `${window.location.pathname}${window.location.search || ''}`
+                                        : '/pakar/chat';
+                                setPostLoginPath(fullCurrent);
+                            }
+                            navigateToPath(targetPath);
+                        }}
+                        onLoginSuccess={handleLoginSuccess}
+                    />
+                )
             ) : activePage === 'checkout' ? (
                 currentUser && hasValidToken ? (
                     <CheckoutPage
@@ -1603,7 +1690,16 @@ export default function App() {
                                     wishlistIds={wishlistIds}
                                     savedAddresses={userAddresses}
                                     preferredShipping={preferredShipping}
-                                    initialTab={activePage === 'profile' ? 'profile' : 'orders'}
+                                    initialTab={
+                                        activePage === 'profile'
+                                            ? 'profile'
+                                            : typeof window !== 'undefined' &&
+                                                new URLSearchParams(window.location.search).get('tab') === 'consultations'
+                                              ? 'consultations'
+                                              : 'orders'
+                                    }
+                                    onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
+                                    onOpenExpertChat={(expert) => openExpertChatPage(expert)}
                                     onSaveAddress={handleSaveAddress}
                                     onDeleteAddress={handleDeleteAddress}
                                     onSetDefaultAddress={handleSetDefaultAddress}
@@ -2031,6 +2127,7 @@ export default function App() {
                 initialMode={expertState.mode}
                 attachedScanLabel={expertState.attachedScanLabel}
                 onClose={() => setExpertState({ open: false, expert: null, mode: 'chat', attachedScanLabel: '' })}
+                onViewConsultations={() => navigateToPath('/orders?tab=consultations')}
             />
 
             <CartDrawer

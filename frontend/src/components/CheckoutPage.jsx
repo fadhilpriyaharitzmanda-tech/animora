@@ -913,7 +913,7 @@ export default function CheckoutPage({
                                         <div key={product.id} className="flex items-start justify-between gap-3">
                                             <div className="flex min-w-0 items-start gap-3">
                                                 <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF]">
-                                                    <ProductVisual type={product.visual} className="h-full w-full" />
+                                                    <ProductVisual type={product.visual} imageUrl={product.imageUrl} className="h-full w-full" />
                                                 </div>
                                                 <div className="min-w-0">
                                                     <p className="truncate text-[13.5px] font-semibold text-[#111111]">

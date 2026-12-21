@@ -329,6 +329,7 @@ class SellerController extends Controller
             'stock' => ['sometimes', 'integer', 'min:0'],
             'is_medicine' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
         if (! empty($validated['category_id'])) {
@@ -341,6 +342,11 @@ class SellerController extends Controller
         if (! empty($validated['is_medicine'])) {
             Gate::authorize('createMedicine', Product::class);
         }
+
+        if ($request->hasFile('image')) {
+            $validated['image_path'] = $request->file('image')?->store('products', 'public');
+        }
+        unset($validated['image']);
 
         $product->update($validated);
         $product->load(['store', 'category', 'petType', 'medicineDetail']);

@@ -234,7 +234,7 @@ export default function HomePage({
                                     className="aspect-square w-full overflow-hidden rounded-xl bg-[#EAECEF] md:aspect-[4/3]"
                                     aria-label={`Lihat detail ${item.name}`}
                                 >
-                                    <ProductVisual type={item.visual} className="h-full w-full" />
+                                    <ProductVisual type={item.visual} imageUrl={item.imageUrl} className="h-full w-full" />
                                 </button>
 
                                 <button
@@ -316,7 +316,7 @@ export default function HomePage({
                                     className="grid grid-cols-1 items-center gap-3 rounded-2xl border border-[#E5E5E5] bg-white p-3 sm:p-5 md:grid-cols-[210px_1fr_210px_220px] md:gap-6 md:p-6"
                                 >
                                     <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#EAECEF] md:aspect-[4/3]">
-                                        <ProductVisual type={firstProd.visual} className="h-full w-full" />
+                                        <ProductVisual type={firstProd.visual} imageUrl={firstProd.imageUrl} className="h-full w-full" />
                                     </div>
                                     <div className="min-w-0">
                                         <p className="text-[10.5px] font-medium uppercase tracking-wider text-[#595959] sm:text-[12px]">

@@ -80,8 +80,8 @@ const PRODUCT_PHOTO_MAP = {
     'care-aqua': '/images/products/care-aqua.jpg',
 };
 
-export function ProductVisual({ type, className = '' }) {
-    const src = PRODUCT_PHOTO_MAP[type];
+export function ProductVisual({ type, imageUrl = null, className = '' }) {
+    const src = imageUrl || PRODUCT_PHOTO_MAP[type];
     if (src) {
         return (
             <img

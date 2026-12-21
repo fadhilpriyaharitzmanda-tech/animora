@@ -275,6 +275,7 @@ export default function CatalogPage({
                                         >
                                             <ProductVisual
                                                 type={product.visual}
+                                                imageUrl={product.imageUrl}
                                                 className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
                                             />
                                         </button>

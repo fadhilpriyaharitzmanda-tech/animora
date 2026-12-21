@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatRupiah } from '../data/animoraData';
 import {
     createSellerProductApi,
+    deleteSellerProductApi,
     fetchCatalogFilters,
     fetchNotificationsApi,
     fetchSellerDashboardApi,
@@ -9,6 +10,8 @@ import {
     markNotificationReadApi,
     processSellerOrderApi,
     shipSellerOrderApi,
+    updatePasswordApi,
+    updateSellerProductApi,
     updateSellerStoreApi,
 } from '../services/api';
 import {
@@ -443,6 +446,7 @@ export default function SellerDashboardPage({
     const [newProdPrice, setNewProdPrice] = useState('');
     const [newProdStock, setNewProdStock] = useState('12');
     const [newProdDesc, setNewProdDesc] = useState('');
+    const [newProdImageFile, setNewProdImageFile] = useState(null);
     const [doctorLabelNumber, setDoctorLabelNumber] = useState('');
     const [verifiedDoctorName, setVerifiedDoctorName] = useState(
         currentUser?.vetSupervisor || 'drh. Nadia Larasati'
@@ -454,6 +458,20 @@ export default function SellerDashboardPage({
     const [medicineWarnings, setMedicineWarnings] = useState('');
     const [addProdError, setAddProdError] = useState('');
     const [isSavingProduct, setIsSavingProduct] = useState(false);
+    const [editProductTarget, setEditProductTarget] = useState(null);
+    const [editProdForm, setEditProdForm] = useState({
+        name: '',
+        category: 'Makanan',
+        petType: 'Kucing',
+        price: '',
+        stock: '0',
+        description: '',
+        isActive: true,
+        imageFile: null,
+    });
+    const [editProdError, setEditProdError] = useState('');
+    const [isUpdatingProduct, setIsUpdatingProduct] = useState(false);
+    const [productNotice, setProductNotice] = useState('');
 
     useEffect(() => {
         if (catalogFilters?.categories?.length > 0) {
@@ -845,6 +863,9 @@ export default function SellerDashboardPage({
                         apiPayload.doctor_label_image = labelImageFile;
                     }
                 }
+                if (newProdImageFile instanceof File) {
+                    apiPayload.image = newProdImageFile;
+                }
 
                 const res = await createSellerProductApi(apiPayload);
                 setIsSavingProduct(false);
@@ -878,6 +899,7 @@ export default function SellerDashboardPage({
                 setNewProdName('');
                 setNewProdPrice('');
                 setNewProdDesc('');
+                setNewProdImageFile(null);
                 setDoctorLabelNumber('');
                 setLabelImageName('');
                 setLabelImageFile(null);
@@ -949,9 +971,88 @@ export default function SellerDashboardPage({
         setNewProdName('');
         setNewProdPrice('');
         setNewProdDesc('');
+        setNewProdImageFile(null);
         setAddProdError('');
         setAddProductOpen(false);
         setActiveSection('products');
+    };
+
+    const openEditProductModal = (prod) => {
+        setEditProdError('');
+        setEditProductTarget(prod);
+        setEditProdForm({
+            name: prod.name || '',
+            category: prod.category || (isMedicineSeller ? 'Obat Dokter' : 'Makanan'),
+            petType: prod.petType || 'Kucing',
+            price: String(prod.price ?? ''),
+            stock: String(prod.stock ?? 0),
+            description: prod.description || '',
+            isActive: prod.isActive !== false && !prod.isSuspended,
+            imageFile: null,
+        });
+    };
+
+    const handleUpdateProduct = async (e) => {
+        e.preventDefault();
+        if (!editProductTarget || typeof editProductTarget.id !== 'number') return;
+        if (!editProdForm.name.trim() || !editProdForm.price || Number(editProdForm.price) < 100) {
+            setEditProdError('Nama produk dan harga minimal Rp 100 wajib diisi.');
+            return;
+        }
+
+        const categoryList = resolvedFilters?.categories || [];
+        const petList = resolvedFilters?.petTypes || [];
+        const matchedCat = categoryList.find((c) => c.name.toLowerCase() === editProdForm.category.toLowerCase());
+        const matchedPet = petList.find((pt) => pt.name.toLowerCase() === editProdForm.petType.toLowerCase());
+
+        const payload = {
+            name: editProdForm.name.trim(),
+            price: Math.max(100, Math.round(Number(editProdForm.price))),
+            stock: Math.max(0, Math.round(Number(editProdForm.stock) || 0)),
+            description: editProdForm.description.trim() || editProdForm.name.trim(),
+            short_description: (editProdForm.description.trim() || editProdForm.name.trim()).slice(0, 180),
+            is_active: Boolean(editProdForm.isActive),
+        };
+        if (matchedCat?.id) payload.category_id = matchedCat.id;
+        if (matchedPet?.id) payload.pet_type_id = matchedPet.id;
+        if (editProdForm.imageFile instanceof File) payload.image = editProdForm.imageFile;
+
+        setIsUpdatingProduct(true);
+        setEditProdError('');
+        const res = await updateSellerProductApi(editProductTarget.id, payload);
+        setIsUpdatingProduct(false);
+
+        if (!res.ok || !res.data) {
+            setEditProdError(res.message || 'Gagal memperbarui produk.');
+            return;
+        }
+
+        const updatedProduct = {
+            ...res.data,
+            approvalStatus: res.data.approvalStatus || res.data.doctorLabel?.approvalStatus,
+        };
+        setApiStoreProducts((prev) =>
+            Array.isArray(prev)
+                ? prev.map((item) => (item.id === updatedProduct.id ? updatedProduct : item))
+                : prev
+        );
+        setEditProductTarget(null);
+        setProductNotice(`Produk "${updatedProduct.name}" berhasil diperbarui.`);
+        onRefreshCatalog?.();
+    };
+
+    const handleDeleteProduct = async (prod) => {
+        if (!prod || typeof prod.id !== 'number') return;
+        const res = await deleteSellerProductApi(prod.id);
+        if (!res.ok) {
+            setProductNotice(res.message || 'Gagal menghapus produk.');
+            return;
+        }
+        setApiStoreProducts((prev) =>
+            Array.isArray(prev) ? prev.filter((item) => item.id !== prod.id) : prev
+        );
+        setProductNotice(`Produk "${prod.name}" berhasil dihapus dari toko.`);
+        onRefreshCatalog?.();
     };
 
     const handleBoostTimeline = (id) => {
@@ -1751,6 +1852,19 @@ export default function SellerDashboardPage({
                                     </button>
                                 </div>
 
+                                {productNotice && (
+                                    <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#F5F5F5] px-4 py-2.5 text-[12.5px] font-medium text-[#111111]">
+                                        <span>{productNotice}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setProductNotice('')}
+                                            className="text-[#595959] hover:text-[#111111]"
+                                        >
+                                            <CloseIcon className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                )}
+
                                 {filteredProducts.length === 0 ? (
                                     <div className="py-12 text-center">
                                         <p className="text-[14px] font-semibold text-[#111111]">Produk tidak ditemukan</p>
@@ -1761,10 +1875,10 @@ export default function SellerDashboardPage({
                                 ) : (
                                     <div className="mt-3 divide-y divide-[#F0F0F0] sm:mt-4">
                                         {filteredProducts.map((prod) => (
-                                            <div key={prod.id} className="flex items-center justify-between gap-3 py-3 sm:gap-4 sm:py-3.5">
+                                            <div key={prod.id} className="flex flex-wrap items-center justify-between gap-3 py-3 sm:gap-4 sm:py-3.5">
                                                 <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
                                                     <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[#EAECEF] sm:h-14 sm:w-14">
-                                                        <ProductVisual type={prod.visual} className="h-full w-full" />
+                                                        <ProductVisual type={prod.visual} imageUrl={prod.imageUrl} className="h-full w-full" />
                                                     </div>
                                                     <div className="min-w-0 flex-1">
                                                         <p className="truncate text-[13.5px] font-semibold text-[#111111] sm:text-[14px]">
@@ -1778,17 +1892,37 @@ export default function SellerDashboardPage({
                                                         </p>
                                                     </div>
                                                 </div>
-                                                <div className="shrink-0 text-right">
-                                                    <p className="text-[13px] font-semibold text-[#111111] sm:text-[13.5px]">
-                                                        {formatRupiah(prod.price)}
-                                                    </p>
-                                                    <span className="mt-0.5 inline-block rounded-md bg-[#F5F5F5] px-2 py-0.5 text-[11px] font-medium text-[#595959] sm:bg-transparent sm:p-0 sm:text-[12px] sm:font-normal">
-                                                        {prod.approvalStatus === 'pending'
-                                                            ? 'Pending Validasi Admin'
-                                                            : prod.approvalStatus === 'rejected'
-                                                              ? 'Perlu Revisi Label'
-                                                              : `Stok: ${prod.stock} unit`}
-                                                    </span>
+                                                <div className="flex shrink-0 items-center gap-3">
+                                                    <div className="text-right">
+                                                        <p className="text-[13px] font-semibold text-[#111111] sm:text-[13.5px]">
+                                                            {formatRupiah(prod.price)}
+                                                        </p>
+                                                        <span className="mt-0.5 inline-block rounded-md bg-[#F5F5F5] px-2 py-0.5 text-[11px] font-medium text-[#595959] sm:bg-transparent sm:p-0 sm:text-[12px] sm:font-normal">
+                                                            {prod.approvalStatus === 'pending'
+                                                                ? 'Pending Validasi Admin'
+                                                                : prod.approvalStatus === 'rejected'
+                                                                  ? 'Perlu Revisi Label'
+                                                                  : `Stok: ${prod.stock} unit`}
+                                                        </span>
+                                                    </div>
+                                                    {typeof prod.id === 'number' && (
+                                                        <div className="flex items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditProductModal(prod)}
+                                                                className="min-h-[32px] rounded-lg border border-[#E5E5E5] bg-white px-2.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111]"
+                                                            >
+                                                                Edit
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteProduct(prod)}
+                                                                className="min-h-[32px] rounded-lg border border-[#E5E5E5] bg-white px-2.5 text-[11.5px] font-medium text-[#991B1B] hover:border-[#991B1B]"
+                                                            >
+                                                                Hapus
+                                                            </button>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         ))}
@@ -2484,14 +2618,23 @@ export default function SellerDashboardPage({
 
                                     {activeSettingKey === 'security' && (
                                         <form
-                                            onSubmit={(e) => {
+                                            onSubmit={async (e) => {
                                                 e.preventDefault();
                                                 if (!passwordForm.next || passwordForm.next !== passwordForm.confirm) {
                                                     setSettingsNotice('Konfirmasi kata sandi baru belum cocok.');
                                                     return;
                                                 }
+                                                const res = await updatePasswordApi({
+                                                    current_password: passwordForm.current,
+                                                    password: passwordForm.next,
+                                                    password_confirmation: passwordForm.confirm,
+                                                });
+                                                if (!res.ok) {
+                                                    setSettingsNotice(res.message || 'Gagal memperbarui kata sandi.');
+                                                    return;
+                                                }
                                                 setPasswordForm({ current: '', next: '', confirm: '' });
-                                                setSettingsNotice('Pengaturan keamanan akun berhasil diperbarui.');
+                                                setSettingsNotice(res.message || 'Kata sandi akun berhasil diperbarui.');
                                             }}
                                             className="space-y-4"
                                         >
@@ -3078,6 +3221,26 @@ export default function SellerDashboardPage({
                                 />
                             </div>
 
+                            <div>
+                                <label className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                    Foto Produk (Opsional)
+                                </label>
+                                <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-[#CCCCCC] bg-[#FAFAFA] px-3 py-2.5 text-[12px]">
+                                    <span className="flex min-w-0 items-center gap-2 text-[#111111]">
+                                        <PaperclipIcon className="h-4 w-4 shrink-0" />
+                                        <span className="truncate font-medium">
+                                            {newProdImageFile?.name || 'Unggah foto produk (JPG/PNG/WEBP)'}
+                                        </span>
+                                    </span>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        onChange={(e) => setNewProdImageFile(e.target.files?.[0] || null)}
+                                        className="sr-only"
+                                    />
+                                </label>
+                            </div>
+
                             {newProdCategory === 'Obat Dokter' && (
                                 <div className="space-y-3 rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] p-4">
                                     <p className="text-[12px] font-semibold text-[#111111]">
@@ -3162,6 +3325,170 @@ export default function SellerDashboardPage({
                                     className="min-h-[42px] rounded-xl bg-[#18181B] px-6 text-[13px] font-semibold text-white hover:bg-[#2B2B2B]"
                                 >
                                     {newProdCategory === 'Obat Dokter' ? 'Ajukan Validasi Admin' : 'Simpan ke Katalog'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Edit Product Modal */}
+            {editProductTarget && (
+                <div
+                    role="dialog"
+                    aria-label="Edit Produk Toko"
+                    className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/45 p-4"
+                >
+                    <div className="my-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E5E5E5] bg-white p-6">
+                        <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
+                            <h2 className="text-[16px] font-semibold text-[#111111]">
+                                Edit Produk ({editProductTarget.name})
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setEditProductTarget(null)}
+                                aria-label="Tutup form edit produk"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#595959] hover:bg-[#F5F5F5]"
+                            >
+                                <CloseIcon className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleUpdateProduct} className="mt-4 space-y-3.5">
+                            <div>
+                                <label htmlFor="edit-prod-name" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                    Nama Produk
+                                </label>
+                                <input
+                                    id="edit-prod-name"
+                                    type="text"
+                                    value={editProdForm.name}
+                                    onChange={(e) => setEditProdForm((p) => ({ ...p, name: e.target.value }))}
+                                    className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111]"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label htmlFor="edit-prod-cat" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                        Kategori
+                                    </label>
+                                    <select
+                                        id="edit-prod-cat"
+                                        value={editProdForm.category}
+                                        onChange={(e) => setEditProdForm((p) => ({ ...p, category: e.target.value }))}
+                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3 text-[13px] text-[#111111]"
+                                    >
+                                        {isMedicineSeller && <option value="Obat Dokter">Obat Dokter</option>}
+                                        <option value="Makanan">Makanan</option>
+                                        <option value="Perlengkapan">Perlengkapan</option>
+                                        <option value="Aksesoris">Aksesoris</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label htmlFor="edit-prod-pet" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                        Jenis Hewan
+                                    </label>
+                                    <select
+                                        id="edit-prod-pet"
+                                        value={editProdForm.petType}
+                                        onChange={(e) => setEditProdForm((p) => ({ ...p, petType: e.target.value }))}
+                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-3 text-[13px] text-[#111111]"
+                                    >
+                                        <option value="Kucing">Kucing</option>
+                                        <option value="Anjing">Anjing</option>
+                                        <option value="Burung">Burung</option>
+                                        <option value="Ikan">Ikan</option>
+                                        <option value="Hewan Kecil">Hewan Kecil</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label htmlFor="edit-prod-price" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                        Harga (Rp)
+                                    </label>
+                                    <input
+                                        id="edit-prod-price"
+                                        type="number"
+                                        value={editProdForm.price}
+                                        onChange={(e) => setEditProdForm((p) => ({ ...p, price: e.target.value }))}
+                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111]"
+                                    />
+                                </div>
+                                <div>
+                                    <label htmlFor="edit-prod-stock" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                        Stok (unit)
+                                    </label>
+                                    <input
+                                        id="edit-prod-stock"
+                                        type="number"
+                                        value={editProdForm.stock}
+                                        onChange={(e) => setEditProdForm((p) => ({ ...p, stock: e.target.value }))}
+                                        className="min-h-[42px] w-full rounded-xl bg-[#F5F5F5] px-4 text-[13px] text-[#111111]"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label htmlFor="edit-prod-desc" className="mb-1 block text-[12px] font-semibold text-[#111111]">
+                                    Deskripsi Produk
+                                </label>
+                                <textarea
+                                    id="edit-prod-desc"
+                                    rows={2}
+                                    value={editProdForm.description}
+                                    onChange={(e) => setEditProdForm((p) => ({ ...p, description: e.target.value }))}
+                                    className="w-full rounded-xl bg-[#F5F5F5] p-3 text-[13px] text-[#111111]"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-[#CCCCCC] bg-[#FAFAFA] px-3 py-2.5 text-[12px]">
+                                    <span className="flex min-w-0 items-center gap-2 text-[#111111]">
+                                        <PaperclipIcon className="h-4 w-4 shrink-0" />
+                                        <span className="truncate font-medium">
+                                            {editProdForm.imageFile?.name || 'Ganti foto produk (opsional)'}
+                                        </span>
+                                    </span>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        onChange={(e) =>
+                                            setEditProdForm((p) => ({ ...p, imageFile: e.target.files?.[0] || null }))
+                                        }
+                                        className="sr-only"
+                                    />
+                                </label>
+                            </div>
+
+                            <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-[#111111]">
+                                <input
+                                    type="checkbox"
+                                    checked={editProdForm.isActive}
+                                    onChange={(e) => setEditProdForm((p) => ({ ...p, isActive: e.target.checked }))}
+                                    className="h-4 w-4 accent-[#111111]"
+                                />
+                                <span>Tampilkan produk di katalog publik</span>
+                            </label>
+
+                            {editProdError && <p className="text-[12px] text-[#991B1B]">{editProdError}</p>}
+
+                            <div className="flex justify-end gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setEditProductTarget(null)}
+                                    className="min-h-[42px] rounded-xl border border-[#E5E5E5] px-5 text-[13px] font-medium text-[#111111]"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={isUpdatingProduct}
+                                    className="min-h-[42px] rounded-xl bg-[#18181B] px-6 text-[13px] font-semibold text-white hover:bg-[#2B2B2B] disabled:opacity-60"
+                                >
+                                    {isUpdatingProduct ? 'Menyimpan...' : 'Simpan Perubahan'}
                                 </button>
                             </div>
                         </form>
