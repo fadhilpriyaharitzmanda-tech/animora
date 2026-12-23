@@ -82,13 +82,22 @@ export default function LoginPage({ isAdminRoute = false, routeNotice = '', onNa
             : PORTAL_ROLES.find((r) => r.id === selectedRole) || PORTAL_ROLES[0];
         setEmail(target.demoEmail);
         setPassword(target.demoPassword);
+        if (isAdminRoute) {
+            setFeedback({ type: '', message: '' });
+        }
     }, [isAdminRoute]);
 
     useEffect(() => {
+        if (isAdminRoute) {
+            setFeedback({ type: '', message: '' });
+            return;
+        }
         if (routeNotice) {
             setFeedback({ type: 'info', message: routeNotice });
+        } else {
+            setFeedback((prev) => (prev.type === 'info' ? { type: '', message: '' } : prev));
         }
-    }, [routeNotice]);
+    }, [routeNotice, isAdminRoute]);
 
     useEffect(() => {
         if (isAdminRoute) return;
@@ -143,14 +152,17 @@ export default function LoginPage({ isAdminRoute = false, routeNotice = '', onNa
             return;
         }
 
-        onLoginSuccess({
-            ...result.data,
-            name: result.data.name || email.split('@')[0],
-            email: result.data.email || email.trim(),
-            role: result.data.role || activeRole.id,
-            roleLabel: result.data.roleLabel || activeRole.shortLabel,
-            source: result.source,
-        });
+        onLoginSuccess(
+            {
+                ...result.data,
+                name: result.data.name || email.split('@')[0],
+                email: result.data.email || email.trim(),
+                role: result.data.role || activeRole.id,
+                roleLabel: result.data.roleLabel || activeRole.shortLabel,
+                source: result.source,
+            },
+            result.workspace || null
+        );
     };
 
     const handleGoogleLogin = async () => {

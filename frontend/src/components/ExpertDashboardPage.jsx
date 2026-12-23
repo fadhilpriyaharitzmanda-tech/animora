@@ -25,6 +25,7 @@ import {
 export default function ExpertDashboardPage({
     currentUser,
     allProducts,
+    initialDashboard = null,
     onNavigatePath,
     onLogout,
 }) {
@@ -53,42 +54,51 @@ export default function ExpertDashboardPage({
     const [hireNotice, setHireNotice] = useState('');
     const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
+    const applyExpertDashboardPayload = (dashData) => {
+        if (!dashData) return;
+        const { profile: apiProfile, chats: apiChats, hires: apiHires } = dashData;
+        if (apiProfile) {
+            setProfile((prev) => ({
+                ...prev,
+                name: apiProfile.name || prev.name,
+                specialty: apiProfile.specialty || prev.specialty,
+                licenseNumber: apiProfile.license || prev.licenseNumber,
+                schedule: apiProfile.schedule || prev.schedule,
+                chatRate: apiProfile.chatRate ?? prev.chatRate,
+                hireRate: apiProfile.hireRate ?? prev.hireRate,
+                available: apiProfile.available ?? prev.available,
+                verificationStatus: apiProfile.verificationStatus || prev.verificationStatus,
+                bio: apiProfile.bio || prev.bio,
+            }));
+        }
+        if (Array.isArray(apiChats)) {
+            setChats(apiChats);
+            if (apiChats.length > 0) {
+                setActiveChatId(apiChats[0].id);
+            }
+        }
+        if (Array.isArray(apiHires)) {
+            setHires(apiHires);
+        }
+    };
+
     useEffect(() => {
+        if (initialDashboard?.profile) {
+            applyExpertDashboardPayload(initialDashboard);
+            return undefined;
+        }
         let active = true;
         if (!hasAuthToken()) return undefined;
 
         fetchExpertDashboardApi().then((res) => {
             if (!active || !res.ok || !res.data) return;
-            const { profile: apiProfile, chats: apiChats, hires: apiHires } = res.data;
-            if (apiProfile) {
-                setProfile((prev) => ({
-                    ...prev,
-                    name: apiProfile.name || prev.name,
-                    specialty: apiProfile.specialty || prev.specialty,
-                    licenseNumber: apiProfile.license || prev.licenseNumber,
-                    schedule: apiProfile.schedule || prev.schedule,
-                    chatRate: apiProfile.chatRate ?? prev.chatRate,
-                    hireRate: apiProfile.hireRate ?? prev.hireRate,
-                    available: apiProfile.available ?? prev.available,
-                    verificationStatus: apiProfile.verificationStatus || prev.verificationStatus,
-                    bio: apiProfile.bio || prev.bio,
-                }));
-            }
-            if (Array.isArray(apiChats)) {
-                setChats(apiChats);
-                if (apiChats.length > 0) {
-                    setActiveChatId(apiChats[0].id);
-                }
-            }
-            if (Array.isArray(apiHires)) {
-                setHires(apiHires);
-            }
+            applyExpertDashboardPayload(res.data);
         });
 
         return () => {
             active = false;
         };
-    }, []);
+    }, [currentUser?.id, initialDashboard]);
 
     const activeChat = chats.find((c) => String(c.id) === String(activeChatId)) || chats[0];
 
@@ -656,7 +666,7 @@ export default function ExpertDashboardPage({
                                                 <option value="">+ Sematkan Rekomendasi Produk / Obat Dokter (Opsional)</option>
                                                 {allProducts.map((prod) => (
                                                     <option key={prod.id} value={prod.id}>
-                                                        {prod.name} ({prod.isMedicine ? 'Obat Dokter' : prod.category}) —{' '}
+                                                        {prod.name} ({prod.isMedicine ? 'Obat Dokter' : prod.category}) ·{' '}
                                                         {formatRupiah(prod.price)}
                                                     </option>
                                                 ))}

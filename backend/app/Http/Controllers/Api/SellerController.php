@@ -17,6 +17,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\StoreOrder;
 use App\Models\StorePayout;
+use App\Models\User;
 use App\Notifications\PlatformStatusNotification;
 use App\Services\CatalogCacheService;
 use Illuminate\Http\JsonResponse;
@@ -32,11 +33,29 @@ class SellerController extends Controller
      */
     public function dashboard(Request $request, CatalogCacheService $cache): JsonResponse
     {
+        $payload = $this->buildDashboardData($request->user(), $cache);
+
+        if ($payload === null) {
+            return response()->json(['message' => 'Profil toko tidak ditemukan.'], 404);
+        }
+
+        return response()->json([
+            'data' => $payload,
+        ]);
+    }
+
+    /**
+     * Build merchant store dashboard data array shared with workspace login bundle.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function buildDashboardData(User $user, CatalogCacheService $cache): ?array
+    {
         /** @var Store|null $store */
-        $store = $request->user()->store()->first();
+        $store = $user->store()->first();
 
         if (! $store) {
-            return response()->json(['message' => 'Profil toko tidak ditemukan.'], 404);
+            return null;
         }
 
         $products = Product::query()
@@ -95,50 +114,48 @@ class SellerController extends Controller
             ->filter(fn (Product $p) => $p->is_medicine && $p->medicineDetail?->approval_status === ApprovalStatus::Pending)
             ->count();
 
-        return response()->json([
-            'data' => [
-                'store' => [
-                    'id' => $store->id,
-                    'name' => $store->name,
-                    'slug' => $store->slug,
-                    'type' => $store->type->value,
-                    'city' => $store->city,
-                    'mainCategory' => $store->main_category,
-                    'licenseNumber' => $store->license_number,
-                    'vetSupervisor' => $store->vet_supervisor_name,
-                    'verificationStatus' => $store->verification_status->value,
-                    'rejectionReason' => $store->rejection_reason,
-                    'isActive' => $store->is_active,
-                    'bankName' => $store->payout_bank_name ?: 'BCA',
-                    'bankAccount' => $store->payout_account_number ?: '',
-                    'bankHolder' => $store->payout_account_holder ?: ($request->user()->name ?? $store->name),
-                ],
-                'metrics' => [
-                    'totalProducts' => $products->count(),
-                    'pendingMedicines' => $pendingMedicinesCount,
-                    'totalOrders' => $orders->count(),
-                    'paidRevenue' => $paidRevenue,
-                    'escrowHeldAmount' => $escrowHeldAmount,
-                    'pendingPayoutAmount' => $pendingPayoutAmount,
-                    'disbursedPayoutAmount' => $disbursedPayoutAmount,
-                ],
-                'products' => ProductResource::collection($products),
-                'orders' => StoreOrderResource::collection($orders),
-                'payouts' => $payouts->map(fn (StorePayout $payout) => [
-                    'id' => $payout->id,
-                    'storeOrderId' => $payout->store_order_id,
-                    'invoiceCode' => $payout->storeOrder?->invoice_code,
-                    'orderNumber' => $payout->storeOrder?->order?->order_number,
-                    'amount' => $payout->amount,
-                    'bankName' => $payout->bank_name,
-                    'accountNumber' => $payout->account_number,
-                    'accountHolder' => $payout->account_holder,
-                    'status' => $payout->status,
-                    'processedAt' => $payout->processed_at?->toIso8601String(),
-                    'createdAt' => $payout->created_at?->toIso8601String(),
-                ])->values()->all(),
+        return [
+            'store' => [
+                'id' => $store->id,
+                'name' => $store->name,
+                'slug' => $store->slug,
+                'type' => $store->type->value,
+                'city' => $store->city,
+                'mainCategory' => $store->main_category,
+                'licenseNumber' => $store->license_number,
+                'vetSupervisor' => $store->vet_supervisor_name,
+                'verificationStatus' => $store->verification_status->value,
+                'rejectionReason' => $store->rejection_reason,
+                'isActive' => $store->is_active,
+                'bankName' => $store->payout_bank_name ?: 'BCA',
+                'bankAccount' => $store->payout_account_number ?: '',
+                'bankHolder' => $store->payout_account_holder ?: ($user->name ?? $store->name),
             ],
-        ]);
+            'metrics' => [
+                'totalProducts' => $products->count(),
+                'pendingMedicines' => $pendingMedicinesCount,
+                'totalOrders' => $orders->count(),
+                'paidRevenue' => $paidRevenue,
+                'escrowHeldAmount' => $escrowHeldAmount,
+                'pendingPayoutAmount' => $pendingPayoutAmount,
+                'disbursedPayoutAmount' => $disbursedPayoutAmount,
+            ],
+            'products' => ProductResource::collection($products)->resolve(),
+            'orders' => StoreOrderResource::collection($orders)->resolve(),
+            'payouts' => $payouts->map(fn (StorePayout $payout) => [
+                'id' => $payout->id,
+                'storeOrderId' => $payout->store_order_id,
+                'invoiceCode' => $payout->storeOrder?->invoice_code,
+                'orderNumber' => $payout->storeOrder?->order?->order_number,
+                'amount' => $payout->amount,
+                'bankName' => $payout->bank_name,
+                'accountNumber' => $payout->account_number,
+                'accountHolder' => $payout->account_holder,
+                'status' => $payout->status,
+                'processedAt' => $payout->processed_at?->toIso8601String(),
+                'createdAt' => $payout->created_at?->toIso8601String(),
+            ])->values()->all(),
+        ];
     }
 
     /**

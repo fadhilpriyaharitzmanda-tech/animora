@@ -31,8 +31,16 @@ class AuthController extends Controller
     /**
      * Handle database-backed login for User, Seller, Medicine Seller, and Expert portals.
      */
-    public function login(Request $request): JsonResponse
-    {
+    public function login(
+        Request $request,
+        AiVisionService $aiVision,
+        NotificationController $notificationController,
+        ShoppingController $shoppingController,
+        AdminController $adminController,
+        SellerController $sellerController,
+        ExpertController $expertController,
+        CatalogCacheService $catalogCache,
+    ): JsonResponse {
         $validated = $request->validate([
             'role' => ['required', 'string', Rule::in(UserRole::portalValues())],
             'email' => ['required', 'email', 'max:150'],
@@ -59,6 +67,10 @@ class AuthController extends Controller
             ], 401);
         }
 
+        if (Hash::needsRehash($user->password)) {
+            $user->forceFill(['password' => $validated['password']])->save();
+        }
+
         if ($accessError = $this->validatePortalAccess($user, $validated['role'])) {
             return response()->json(['message' => $accessError['message']], $accessError['status']);
         }
@@ -66,9 +78,22 @@ class AuthController extends Controller
         $token = $user->createApiToken('portal-login');
         $this->notifyPlatformLogin($user, 'portal Animora');
 
+        $workspace = $this->buildWorkspaceData(
+            user: $user,
+            includeAdmin: false,
+            aiVision: $aiVision,
+            notificationController: $notificationController,
+            shoppingController: $shoppingController,
+            adminController: $adminController,
+            sellerController: $sellerController,
+            expertController: $expertController,
+            catalogCache: $catalogCache,
+        );
+
         return response()->json([
             'data' => $this->formatUserPayload($user),
             'token' => $token,
+            'workspace' => $workspace,
             'message' => 'Autentikasi portal berhasil.',
         ]);
     }
@@ -76,8 +101,16 @@ class AuthController extends Controller
     /**
      * Handle separate Administrator login endpoint (/api/admin/login).
      */
-    public function adminLogin(Request $request): JsonResponse
-    {
+    public function adminLogin(
+        Request $request,
+        AiVisionService $aiVision,
+        NotificationController $notificationController,
+        ShoppingController $shoppingController,
+        AdminController $adminController,
+        SellerController $sellerController,
+        ExpertController $expertController,
+        CatalogCacheService $catalogCache,
+    ): JsonResponse {
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:150'],
             'password' => ['required', 'string', 'min:4', 'max:150'],
@@ -98,6 +131,10 @@ class AuthController extends Controller
             ], 401);
         }
 
+        if (Hash::needsRehash($user->password)) {
+            $user->forceFill(['password' => $validated['password']])->save();
+        }
+
         if (! $user->is_active) {
             return response()->json([
                 'message' => 'Akun administrator dinonaktifkan.',
@@ -114,9 +151,22 @@ class AuthController extends Controller
         $token = $user->createApiToken('admin-login');
         $this->notifyPlatformLogin($user, 'panel Administrator');
 
+        $workspace = $this->buildWorkspaceData(
+            user: $user,
+            includeAdmin: true,
+            aiVision: $aiVision,
+            notificationController: $notificationController,
+            shoppingController: $shoppingController,
+            adminController: $adminController,
+            sellerController: $sellerController,
+            expertController: $expertController,
+            catalogCache: $catalogCache,
+        );
+
         return response()->json([
             'data' => $this->formatUserPayload($user),
             'token' => $token,
+            'workspace' => $workspace,
             'message' => 'Autentikasi administrator berhasil.',
         ]);
     }
@@ -327,7 +377,7 @@ class AuthController extends Controller
     }
 
     /**
-     * Return user profile, workspace lists, and optional Admin dashboard bundle in one request.
+     * Return user profile, workspace lists, and optional Admin/Seller/Expert dashboard bundle in one request.
      */
     public function workspace(
         Request $request,
@@ -335,16 +385,79 @@ class AuthController extends Controller
         NotificationController $notificationController,
         ShoppingController $shoppingController,
         AdminController $adminController,
+        SellerController $sellerController,
+        ExpertController $expertController,
         CatalogCacheService $catalogCache,
     ): JsonResponse {
         /** @var User $user */
         $user = $request->user();
         $this->loadRoleProfile($user);
 
+        return response()->json([
+            'data' => $this->buildWorkspaceData(
+                user: $user,
+                includeAdmin: $request->boolean('include_admin', true),
+                aiVision: $aiVision,
+                notificationController: $notificationController,
+                shoppingController: $shoppingController,
+                adminController: $adminController,
+                sellerController: $sellerController,
+                expertController: $expertController,
+                catalogCache: $catalogCache,
+            ),
+        ]);
+    }
+
+    /**
+     * Build a role-scoped workspace payload to avoid extra post-login HTTP round-trips.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildWorkspaceData(
+        User $user,
+        bool $includeAdmin,
+        AiVisionService $aiVision,
+        NotificationController $notificationController,
+        ShoppingController $shoppingController,
+        AdminController $adminController,
+        SellerController $sellerController,
+        ExpertController $expertController,
+        CatalogCacheService $catalogCache,
+    ): array {
         $notificationsPayload = $notificationController->buildPayload($user);
         $userPayload = array_merge($this->formatUserPayload($user), [
             'unreadNotificationsCount' => $notificationsPayload['unreadCount'],
         ]);
+
+        $isDashboardRole = in_array(
+            $user->role,
+            [UserRole::Admin, UserRole::Seller, UserRole::MedicineSeller, UserRole::Expert],
+            true,
+        );
+
+        if ($isDashboardRole) {
+            $payload = [
+                'user' => $userPayload,
+                'orders' => [],
+                'addresses' => [],
+                'aiHistory' => [],
+                'aiQuota' => null,
+                'wishlistIds' => [],
+                'cart' => [],
+                'notifications' => $notificationsPayload['items'],
+                'unreadNotificationsCount' => $notificationsPayload['unreadCount'],
+            ];
+
+            if ($user->role === UserRole::Admin && $includeAdmin) {
+                $payload['admin'] = $adminController->buildDashboardData($catalogCache);
+            } elseif (in_array($user->role, [UserRole::Seller, UserRole::MedicineSeller], true)) {
+                $payload['seller'] = $sellerController->buildDashboardData($user, $catalogCache);
+            } elseif ($user->role === UserRole::Expert) {
+                $payload['expert'] = $expertController->buildDashboardData($user);
+            }
+
+            return $payload;
+        }
 
         $diagnoses = AiDiagnosis::query()
             ->where('user_id', $user->id)
@@ -368,7 +481,7 @@ class AuthController extends Controller
             ->values()
             ->all();
 
-        $payload = [
+        return [
             'user' => $userPayload,
             'orders' => $shoppingController->buildOrdersPayload($user),
             'addresses' => $addresses,
@@ -379,14 +492,6 @@ class AuthController extends Controller
             'notifications' => $notificationsPayload['items'],
             'unreadNotificationsCount' => $notificationsPayload['unreadCount'],
         ];
-
-        if ($user->role === UserRole::Admin && $request->boolean('include_admin', true)) {
-            $payload['admin'] = $adminController->buildDashboardData($catalogCache);
-        }
-
-        return response()->json([
-            'data' => $payload,
-        ]);
     }
 
     /**

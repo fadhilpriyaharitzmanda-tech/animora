@@ -180,6 +180,8 @@ export default function App() {
     const [aiQuota, setAiQuota] = useState(null);
     const [postLoginPath, setPostLoginPath] = useState('');
     const [adminQueues, setAdminQueues] = useState(INITIAL_ADMIN_QUEUES);
+    const [sellerDashboardData, setSellerDashboardData] = useState(null);
+    const [expertDashboardData, setExpertDashboardData] = useState(null);
     const [catalogFilters, setCatalogFilters] = useState({ categories: [], petTypes: [], sellerTypes: [] });
     const [adminMasters, setAdminMasters] = useState({ categories: [], petTypes: [] });
     const [notifications, setNotifications] = useState([]);
@@ -260,9 +262,7 @@ export default function App() {
         setAiInitialPreset(preset);
         if (!currentUser || !hasAuthToken()) {
             setPostLoginPath('/ai-scan');
-            setAuthGuardNotice(
-                'Silakan masuk dengan akun Animora (role apa saja) untuk menggunakan Mora AI Scan.'
-            );
+            setAuthGuardNotice('');
             navigateToPath('/login');
             return;
         }
@@ -471,6 +471,12 @@ export default function App() {
         }
 
         const effectiveRole = workspace.user?.role || fallbackRole;
+        if (workspace.seller) {
+            setSellerDashboardData(workspace.seller);
+        }
+        if (workspace.expert) {
+            setExpertDashboardData(workspace.expert);
+        }
         if (workspace.admin) {
             applyAdminDashboardData(workspace.admin);
         } else if (effectiveRole === 'admin') {
@@ -797,13 +803,21 @@ export default function App() {
         redirectByRole(role);
     };
 
-    const handleLoginSuccess = (user) => {
+    const handleLoginSuccess = (user, workspaceData = null) => {
         setAuthGuardNotice('');
         setCurrentUser(user);
         showAuthToast({
             title: `Berhasil masuk sebagai ${user.roleLabel}`,
             subtitle: user.email,
         });
+        if (workspaceData) {
+            if (workspaceData.user) {
+                setCurrentUser(workspaceData.user);
+            }
+            applyWorkspaceData(workspaceData, user.role);
+            finishAuthRedirect(workspaceData.user?.role || user.role);
+            return;
+        }
         if (!user.id && hasAuthToken()) {
             hydrateUserWorkspace(user).then((wsRes) => {
                 const liveUser = wsRes?.ok && wsRes.data?.user ? wsRes.data.user : user;
@@ -858,6 +872,8 @@ export default function App() {
         setAiHistory([]);
         setWishlistIds([]);
         setCartItems([]);
+        setSellerDashboardData(null);
+        setExpertDashboardData(null);
         setDirectCheckoutProduct(null);
         if (
             [
@@ -1456,6 +1472,7 @@ export default function App() {
                         pendingMedicines={adminQueues.medicines}
                         catalogFilters={catalogFilters}
                         notifications={notifications}
+                        initialDashboard={sellerDashboardData}
                         currentUser={currentUser}
                         onAddSellerProduct={handleAddSellerProduct}
                         onSubmitMedicineForReview={handleSubmitMedicineForReview}
@@ -1481,6 +1498,7 @@ export default function App() {
                     <ExpertDashboardPage
                         currentUser={currentUser}
                         allProducts={publicProducts}
+                        initialDashboard={expertDashboardData}
                         onNavigatePath={navigateToPath}
                         onLogout={handleLogout}
                     />
@@ -1520,10 +1538,7 @@ export default function App() {
                 ) : (
                     <LoginPage
                         isAdminRoute
-                        routeNotice={
-                            authGuardNotice ||
-                            'Portal ini khusus Administrator Animora. Silakan login terlebih dahulu.'
-                        }
+                        routeNotice=""
                         onNavigatePath={navigateToPath}
                         onLoginSuccess={handleLoginSuccess}
                     />
@@ -1557,10 +1572,7 @@ export default function App() {
                 ) : (
                     <LoginPage
                         isAdminRoute={false}
-                        routeNotice={
-                            authGuardNotice ||
-                            'Silakan masuk dengan akun Animora (role apa saja) untuk menggunakan Mora AI Scan.'
-                        }
+                        routeNotice=""
                         onNavigatePath={(targetPath) => {
                             if (targetPath === '/login' || targetPath === '/register') {
                                 setPostLoginPath('/ai-scan');
@@ -1654,7 +1666,7 @@ export default function App() {
             ) : activePage === 'login' || activePage === 'admin-login' ? (
                 <LoginPage
                     isAdminRoute={activePage === 'admin-login'}
-                    routeNotice={authGuardNotice}
+                    routeNotice={activePage === 'admin-login' ? '' : authGuardNotice}
                     onNavigatePath={navigateToPath}
                     onLoginSuccess={handleLoginSuccess}
                 />

@@ -9,6 +9,7 @@ use App\Http\Resources\ConsultationResource;
 use App\Http\Resources\ExpertResource;
 use App\Models\Consultation;
 use App\Models\ExpertProfile;
+use App\Models\User;
 use App\Notifications\PlatformStatusNotification;
 use App\Services\CatalogCacheService;
 use Illuminate\Http\JsonResponse;
@@ -22,11 +23,29 @@ class ExpertController extends Controller
      */
     public function dashboard(Request $request): JsonResponse
     {
+        $payload = $this->buildDashboardData($request->user());
+
+        if ($payload === null) {
+            return response()->json(['message' => 'Profil Ahli Pakar tidak ditemukan.'], 404);
+        }
+
+        return response()->json([
+            'data' => $payload,
+        ]);
+    }
+
+    /**
+     * Build expert dashboard data array shared with workspace login bundle.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function buildDashboardData(User $user): ?array
+    {
         /** @var ExpertProfile|null $profile */
-        $profile = $request->user()->expertProfile()->with(['user:id,name', 'petTypes:id,name'])->first();
+        $profile = $user->expertProfile()->with(['user:id,name', 'petTypes:id,name'])->first();
 
         if (! $profile) {
-            return response()->json(['message' => 'Profil Ahli Pakar tidak ditemukan.'], 404);
+            return null;
         }
 
         $consultations = Consultation::query()
@@ -45,13 +64,11 @@ class ExpertController extends Controller
 
         $consultations->each(fn (Consultation $consultation) => $consultation->setRelation('expertProfile', $profile));
 
-        return response()->json([
-            'data' => [
-                'profile' => new ExpertResource($profile),
-                'chats' => ConsultationResource::collection($consultations->where('type', ConsultationType::Chat)->values()),
-                'hires' => ConsultationResource::collection($consultations->where('type', ConsultationType::Hire)->values()),
-            ],
-        ]);
+        return [
+            'profile' => (new ExpertResource($profile))->resolve(),
+            'chats' => ConsultationResource::collection($consultations->where('type', ConsultationType::Chat)->values())->resolve(),
+            'hires' => ConsultationResource::collection($consultations->where('type', ConsultationType::Hire)->values())->resolve(),
+        ];
     }
 
     /**

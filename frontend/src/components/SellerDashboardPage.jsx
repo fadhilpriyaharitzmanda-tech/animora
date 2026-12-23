@@ -365,6 +365,7 @@ export default function SellerDashboardPage({
     pendingMedicines = [],
     catalogFilters = null,
     notifications = null,
+    initialDashboard = null,
     currentUser,
     onAddSellerProduct,
     onSubmitMedicineForReview,
@@ -485,6 +486,68 @@ export default function SellerDashboardPage({
         }
     }, [notifications]);
 
+    const applyDashboardPayload = (dashData) => {
+        if (!dashData) return;
+        const { store, products, orders: apiOrders, metrics, payouts } = dashData;
+        if (store) {
+            setStoreProfile((prev) => ({
+                ...prev,
+                name: store.name || prev.name,
+                city: store.city || prev.city,
+                licenseNumber: store.licenseNumber || prev.licenseNumber,
+                vetSupervisor: store.vetSupervisor || prev.vetSupervisor,
+            }));
+            setStorePrefs((prev) => ({
+                ...prev,
+                bankName: store.bankName || prev.bankName,
+                bankAccount: store.bankAccount || '',
+                bankHolder: store.bankHolder || store.name || prev.bankHolder,
+            }));
+            if (store.verificationStatus) {
+                setApiVerificationStatus(store.verificationStatus);
+            }
+            if (store.vetSupervisor) {
+                setVerifiedDoctorName(store.vetSupervisor);
+            }
+        }
+        if (metrics) {
+            setStoreMetrics({
+                paidRevenue: Number(metrics.paidRevenue || 0),
+                escrowHeldAmount: Number(metrics.escrowHeldAmount || 0),
+                pendingPayoutAmount: Number(metrics.pendingPayoutAmount || 0),
+                disbursedPayoutAmount: Number(metrics.disbursedPayoutAmount || 0),
+            });
+        }
+        if (Array.isArray(payouts)) {
+            setStorePayouts(payouts);
+        }
+        if (Array.isArray(products)) {
+            setApiStoreProducts(
+                products.map((p) => ({
+                    ...p,
+                    approvalStatus: p.approvalStatus || p.doctorLabel?.approvalStatus,
+                }))
+            );
+        }
+        if (Array.isArray(apiOrders)) {
+            const mappedOrders = apiOrders.map(mapStoreOrderToUi);
+            setOrders(mappedOrders);
+            setTimelines(
+                mappedOrders.slice(0, 4).map((o, idx) => ({
+                    id: `tl-${o.id}`,
+                    category: o.productName,
+                    meta: `${o.qty} unit`,
+                    progress: o.status === 'Selesai' ? 100 : o.status === 'Dikirim' ? 75 : o.status === 'Dikemas' ? 40 : 15,
+                    taskLabel: `${o.id} (${o.status})`,
+                    dateRange: o.date,
+                    startPct: Math.min(60, idx * 14 + 4),
+                    widthPct: 36,
+                    avatars: [o.initials],
+                }))
+            );
+        }
+    };
+
     const loadSellerWorkspace = async (isCancelled = () => false, { includeNotifications = false } = {}) => {
         if (!hasAuthToken()) return;
         setDashboardError('');
@@ -506,75 +569,22 @@ export default function SellerDashboardPage({
             return;
         }
         if (dashRes.data) {
-            const { store, products, orders: apiOrders, metrics, payouts } = dashRes.data;
-            if (store) {
-                setStoreProfile((prev) => ({
-                    ...prev,
-                    name: store.name || prev.name,
-                    city: store.city || prev.city,
-                    licenseNumber: store.licenseNumber || prev.licenseNumber,
-                    vetSupervisor: store.vetSupervisor || prev.vetSupervisor,
-                }));
-                setStorePrefs((prev) => ({
-                    ...prev,
-                    bankName: store.bankName || prev.bankName,
-                    bankAccount: store.bankAccount || '',
-                    bankHolder: store.bankHolder || store.name || prev.bankHolder,
-                }));
-                if (store.verificationStatus) {
-                    setApiVerificationStatus(store.verificationStatus);
-                }
-                if (store.vetSupervisor) {
-                    setVerifiedDoctorName(store.vetSupervisor);
-                }
-            }
-            if (metrics) {
-                setStoreMetrics({
-                    paidRevenue: Number(metrics.paidRevenue || 0),
-                    escrowHeldAmount: Number(metrics.escrowHeldAmount || 0),
-                    pendingPayoutAmount: Number(metrics.pendingPayoutAmount || 0),
-                    disbursedPayoutAmount: Number(metrics.disbursedPayoutAmount || 0),
-                });
-            }
-            if (Array.isArray(payouts)) {
-                setStorePayouts(payouts);
-            }
-            if (Array.isArray(products)) {
-                setApiStoreProducts(
-                    products.map((p) => ({
-                        ...p,
-                        approvalStatus: p.approvalStatus || p.doctorLabel?.approvalStatus,
-                    }))
-                );
-            }
-            if (Array.isArray(apiOrders)) {
-                const mappedOrders = apiOrders.map(mapStoreOrderToUi);
-                setOrders(mappedOrders);
-                setTimelines(
-                    mappedOrders.slice(0, 4).map((o, idx) => ({
-                        id: `tl-${o.id}`,
-                        category: o.productName,
-                        meta: `${o.qty} unit`,
-                        progress: o.status === 'Selesai' ? 100 : o.status === 'Dikirim' ? 75 : o.status === 'Dikemas' ? 40 : 15,
-                        taskLabel: `${o.id} (${o.status})`,
-                        dateRange: o.date,
-                        startPct: Math.min(60, idx * 14 + 4),
-                        widthPct: 36,
-                        avatars: [o.initials],
-                    }))
-                );
-            }
+            applyDashboardPayload(dashRes.data);
         }
     };
 
     useEffect(() => {
+        if (initialDashboard?.store) {
+            applyDashboardPayload(initialDashboard);
+            return undefined;
+        }
         let active = true;
         loadSellerWorkspace(() => !active, { includeNotifications: false });
 
         return () => {
             active = false;
         };
-    }, [currentUser?.id]);
+    }, [currentUser?.id, initialDashboard]);
 
     useEffect(() => {
         const onKey = (e) => {

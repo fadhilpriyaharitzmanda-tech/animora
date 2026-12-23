@@ -312,7 +312,13 @@ export async function loginAccount({ role, email, password, isAdmin, adminPin, n
                     (role === 'medicine_seller' || role === 'expert' ? 'verified' : 'active'),
             };
             saveAuthSession(user, payload.token || '');
-            return { ok: true, data: user, token: payload.token || '', source: 'api' };
+            return {
+                ok: true,
+                data: user,
+                token: payload.token || '',
+                workspace: payload.workspace || null,
+                source: 'api',
+            };
         }
     } catch (err) {
         if (err?.status && err.status >= 400 && err.status < 500) {
@@ -1574,7 +1580,13 @@ export async function loginWithGoogleToken({ role = 'user', credential } = {}) {
                         : 'active'),
             };
             saveAuthSession(user, payload.token || '');
-            return { ok: true, data: user, token: payload.token || '', source: 'api' };
+            return {
+                ok: true,
+                data: user,
+                token: payload.token || '',
+                workspace: payload.workspace || null,
+                source: 'api',
+            };
         }
     } catch (err) {
         return {
