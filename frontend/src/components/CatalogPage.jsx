@@ -77,6 +77,7 @@ function FilterCheckboxGroup({ title, options, selected, counts, onToggle, onRes
 export default function CatalogPage({
     allProducts,
     filteredProducts,
+    catalogFilters = null,
     isLoading,
     selectedCategories,
     onToggleCategory,
@@ -88,6 +89,7 @@ export default function CatalogPage({
     onToggleSellerType,
     onResetSellerTypes,
     maxPrice,
+    sliderMaxPrice = 500000,
     onMaxPriceChange,
     onResetPrice,
     onResetAll,
@@ -100,28 +102,49 @@ export default function CatalogPage({
 }) {
     const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
-    const categoryCounts = CATEGORIES.reduce((acc, cat) => {
+    const categoryOptions =
+        Array.isArray(catalogFilters?.categories) && catalogFilters.categories.length > 0
+            ? catalogFilters.categories.map((c) => (typeof c === 'string' ? c : c.name)).filter(Boolean)
+            : CATEGORIES;
+
+    const petOptions =
+        Array.isArray(catalogFilters?.petTypes) && catalogFilters.petTypes.length > 0
+            ? catalogFilters.petTypes.map((p) => (typeof p === 'string' ? p : p.name)).filter(Boolean)
+            : PET_TYPES;
+
+    const sellerOptions =
+        Array.isArray(catalogFilters?.sellerTypes) && catalogFilters.sellerTypes.length > 0
+            ? catalogFilters.sellerTypes
+            : SELLER_TYPES;
+
+    const categoryCounts = categoryOptions.reduce((acc, cat) => {
         acc[cat] = allProducts.filter((p) => p.category === cat).length;
         return acc;
     }, {});
 
-    const petCounts = PET_TYPES.reduce((acc, pet) => {
+    const petCounts = petOptions.reduce((acc, pet) => {
         acc[pet] = allProducts.filter((p) => p.petType === pet).length;
         return acc;
     }, {});
 
-    const sellerCounts = SELLER_TYPES.reduce((acc, seller) => {
+    const sellerCounts = sellerOptions.reduce((acc, seller) => {
         acc[seller] = allProducts.filter((p) => p.sellerType === seller).length;
         return acc;
     }, {});
 
-    const pricePercent = Math.round(((maxPrice - 50000) / (500000 - 50000)) * 100);
+    const safeSliderMax = Math.max(500000, Number(sliderMaxPrice) || 500000);
+    const clampedMaxPrice = Math.min(Math.max(50000, maxPrice), safeSliderMax);
+    const pricePercent = Math.round(((clampedMaxPrice - 50000) / (safeSliderMax - 50000)) * 100);
+    const maxPriceLabel =
+        safeSliderMax >= 1000000
+            ? `${(safeSliderMax / 1000000).toLocaleString('id-ID', { maximumFractionDigits: 1 })}Jt`
+            : `${Math.round(safeSliderMax / 1000)}K`;
 
     const sidebarContent = (
         <div className="space-y-6">
             <FilterCheckboxGroup
                 title="Kategori"
-                options={CATEGORIES}
+                options={categoryOptions}
                 selected={selectedCategories}
                 counts={categoryCounts}
                 onToggle={onToggleCategory}
@@ -131,7 +154,7 @@ export default function CatalogPage({
 
             <FilterCheckboxGroup
                 title="Jenis Hewan"
-                options={PET_TYPES}
+                options={petOptions}
                 selected={selectedPets}
                 counts={petCounts}
                 onToggle={onTogglePet}
@@ -141,7 +164,7 @@ export default function CatalogPage({
 
             <FilterCheckboxGroup
                 title="Tipe Penjual"
-                options={SELLER_TYPES}
+                options={sellerOptions}
                 selected={selectedSellerTypes}
                 counts={sellerCounts}
                 onToggle={onToggleSellerType}
@@ -174,17 +197,17 @@ export default function CatalogPage({
                             id="price-range-slider"
                             type="range"
                             min={50000}
-                            max={500000}
+                            max={safeSliderMax}
                             step={10000}
-                            value={maxPrice}
+                            value={clampedMaxPrice}
                             onChange={(e) => onMaxPriceChange(Number(e.target.value))}
                             className="animora-range absolute inset-0"
                         />
                     </div>
                     <div className="mt-2 flex items-center justify-between text-[12px] text-[#595959]">
                         <span>50K</span>
-                        <span className="font-medium text-[#111111]">{formatRupiah(maxPrice)}</span>
-                        <span>500K</span>
+                        <span className="font-medium text-[#111111]">{formatRupiah(clampedMaxPrice)}</span>
+                        <span>{maxPriceLabel}</span>
                     </div>
                 </div>
             </section>

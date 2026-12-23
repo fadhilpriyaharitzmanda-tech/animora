@@ -47,17 +47,48 @@ function normalizeExpertEntry(expId, fallbackExpert = null, expertsList = []) {
 
 function buildSavedThreadsMap(consultations, expertsList) {
     const map = {};
-    const chatSessions = (consultations || []).filter((c) => c.type === 'chat');
+    const list = Array.isArray(consultations) ? consultations : [];
 
-    chatSessions.forEach((c) => {
+    // API returns newest first; keep the latest chat session per expert like a single DM thread.
+    list.filter((c) => c.type === 'chat').forEach((c) => {
         const expId = c.expert?.id;
         if (!expId) return;
         const key = String(expId);
-        // API returns newest first; keep the latest chat session per expert like a single DM thread.
         if (map[key]) return;
 
         map[key] = {
             consultationId: c.id,
+            type: 'chat',
+            code: c.code || '',
+            status: c.status || 'berjalan',
+            paymentStatus: c.paymentStatus || 'unpaid',
+            petNameType: c.petNameType || c.petInfo || '',
+            expert: normalizeExpertEntry(expId, c.expert, expertsList),
+            messages: Array.isArray(c.messages) ? c.messages : [],
+            unread: Number(c.unread) || 0,
+            followUp: Boolean(c.isFollowUp),
+            archived: Boolean(c.isArchivedByUser),
+            updatedAt: c.updatedAt || '',
+            isDraft: false,
+        };
+    });
+
+    // Also include active, completed, or messaged Hire sessions so users can chat inside paid hires.
+    list.filter(
+        (c) =>
+            c.type === 'hire' &&
+            (c.status === 'berjalan' || c.status === 'selesai' || (c.messages?.length || 0) > 0)
+    ).forEach((c) => {
+        const expId = c.expert?.id;
+        if (!expId) return;
+        const key = `hire-${c.id}`;
+        map[key] = {
+            consultationId: c.id,
+            type: 'hire',
+            code: c.code || '',
+            status: c.status || 'berjalan',
+            paymentStatus: c.paymentStatus || 'paid',
+            petNameType: c.petNameType || c.petInfo || '',
             expert: normalizeExpertEntry(expId, c.expert, expertsList),
             messages: Array.isArray(c.messages) ? c.messages : [],
             unread: Number(c.unread) || 0,
@@ -71,10 +102,19 @@ function buildSavedThreadsMap(consultations, expertsList) {
     return map;
 }
 
+function findThreadKeyByConsultationId(threadsMap, consultationId) {
+    if (!consultationId) return null;
+    const match = Object.entries(threadsMap || {}).find(
+        ([, thr]) => Number(thr.consultationId) === Number(consultationId)
+    );
+    return match ? match[0] : null;
+}
+
 export default function ExpertChatPage({
     experts,
     currentUser,
     initialExpertId,
+    initialConsultationId = null,
     initialScanLabel = '',
     onBackToExperts,
     onNavigatePath,
@@ -116,6 +156,14 @@ export default function ExpertChatPage({
             const nextSaved = buildSavedThreadsMap(res.data, experts);
             setSavedThreads(nextSaved);
 
+            const matchedConsultKey = findThreadKeyByConsultationId(nextSaved, initialConsultationId);
+            if (matchedConsultKey) {
+                setDraftExpertId(null);
+                setActiveExpertId(matchedConsultKey);
+                setMobileShowThread(true);
+                return;
+            }
+
             const targetKey = initialExpertId ? String(initialExpertId) : null;
             if (targetKey && nextSaved[targetKey]) {
                 setDraftExpertId((prev) => (prev === targetKey ? null : prev));
@@ -134,7 +182,7 @@ export default function ExpertChatPage({
                 setActiveExpertId(firstSavedKey);
             }
         },
-        [experts, initialExpertId, activeExpertId, draftExpertId]
+        [experts, initialExpertId, initialConsultationId, activeExpertId, draftExpertId]
     );
 
     useEffect(() => {
@@ -148,6 +196,14 @@ export default function ExpertChatPage({
             }
             const nextSaved = buildSavedThreadsMap(res.data, experts);
             setSavedThreads(nextSaved);
+
+            const matchedConsultKey = findThreadKeyByConsultationId(nextSaved, initialConsultationId);
+            if (matchedConsultKey) {
+                setDraftExpertId(null);
+                setActiveExpertId(matchedConsultKey);
+                setMobileShowThread(true);
+                return;
+            }
 
             const targetKey = initialExpertId ? String(initialExpertId) : null;
             if (targetKey) {
@@ -168,7 +224,7 @@ export default function ExpertChatPage({
         return () => {
             active = false;
         };
-    }, [currentUser?.id]);
+    }, [currentUser?.id, initialConsultationId]);
 
     useEffect(() => {
         if (!Array.isArray(experts) || experts.length === 0) return;
@@ -189,7 +245,7 @@ export default function ExpertChatPage({
     }, [experts]);
 
     useEffect(() => {
-        if (!initialExpertId) return;
+        if (!initialExpertId || initialConsultationId) return;
         const targetKey = String(initialExpertId);
         setActiveExpertId(targetKey);
         setMobileShowThread(true);
@@ -202,7 +258,7 @@ export default function ExpertChatPage({
             setDraftExpertId(null);
             return prev;
         });
-    }, [initialExpertId]);
+    }, [initialExpertId, initialConsultationId]);
 
     useEffect(() => {
         if (initialScanLabel) {
@@ -435,7 +491,7 @@ export default function ExpertChatPage({
                 : `Melampirkan ringkasan Mora AI: ${attachedScan}`);
 
         const expertTarget = activeExpert;
-        const targetKey = String(expertTarget.id);
+        const targetKey = activeEntry?.key || String(expertTarget.id);
         const scanContext = attachedScan;
         const photoSnap = attachedPhoto;
 
@@ -681,9 +737,16 @@ export default function ExpertChatPage({
 
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-baseline justify-between gap-2">
-                                            <p className="truncate text-[13px] font-semibold text-[#111111]">
-                                                {exp.name}
-                                            </p>
+                                            <div className="flex min-w-0 items-center gap-1.5">
+                                                {entry.type === 'hire' && (
+                                                    <span className="shrink-0 rounded bg-[#111111] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-white">
+                                                        Hire
+                                                    </span>
+                                                )}
+                                                <p className="truncate text-[13px] font-semibold text-[#111111]">
+                                                    {exp.name}
+                                                </p>
+                                            </div>
                                             <span className="shrink-0 text-[10.5px] text-[#737373]">
                                                 {lastMsg ? formatChatTime(lastMsg) : entry.isDraft ? 'Baru' : entry.updatedAt}
                                             </span>
@@ -797,18 +860,35 @@ export default function ExpertChatPage({
                                     />
                                 </div>
 
-                                <div className="min-w-0">
-                                    <h2 className="truncate text-[14.5px] font-semibold tracking-tight text-[#111111]">
-                                        {activeExpert.name}
-                                    </h2>
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowProfileDrawer((prev) => !prev)}
-                                        className="block max-w-full truncate text-left text-[12px] text-[#595959] hover:text-[#111111]"
-                                    >
-                                        {activeExpert.specialty} · {formatRupiah(activeExpert.chatRate)}/sesi
-                                    </button>
-                                </div>
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-2">
+                                            <h2 className="truncate text-[14.5px] font-semibold tracking-tight text-[#111111]">
+                                                {activeExpert.name}
+                                            </h2>
+                                            {activeEntry?.type === 'hire' && (
+                                                <span className="shrink-0 rounded-md bg-[#111111] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-white">
+                                                    Sesi Hire
+                                                </span>
+                                            )}
+                                            {activeEntry?.consultationId && (
+                                                <span className="hidden shrink-0 items-center gap-1 rounded-full bg-[#F5F5F5] px-2 py-0.5 text-[10px] font-medium text-[#595959] sm:inline-flex">
+                                                    <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
+                                                    <span>Live</span>
+                                                </span>
+                                            )}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowProfileDrawer((prev) => !prev)}
+                                            className="block max-w-full truncate text-left text-[12px] text-[#595959] hover:text-[#111111]"
+                                        >
+                                            {activeEntry?.code ? `${activeEntry.code} · ` : ''}
+                                            {activeExpert.specialty}
+                                            {activeEntry?.type === 'hire'
+                                                ? ''
+                                                : ` · ${formatRupiah(activeExpert.chatRate)}/sesi`}
+                                        </button>
+                                    </div>
                             </div>
 
                             <div className="flex shrink-0 items-center gap-2">
@@ -952,20 +1032,39 @@ export default function ExpertChatPage({
                                                                     : 'rounded-bl-sm border border-[#E5E5E5] bg-white text-[#111111]'
                                                             }`}
                                                         >
-                                                            {msg.title && (
-                                                                <p className="mb-1 text-[12px] font-semibold">
-                                                                    {msg.title}
-                                                                </p>
-                                                            )}
-                                                            <p>{msg.text || msg.message}</p>
-                                                            {msg.type === 'recommendation' && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => onNavigatePath('/katalog')}
-                                                                    className="mt-2.5 inline-flex min-h-[32px] items-center rounded-full bg-[#111111] px-3.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
-                                                                >
-                                                                    Lihat Obat di Katalog
-                                                                </button>
+                                                            {msg.type === 'recommendation' ? (
+                                                                <div className="space-y-1">
+                                                                    <p className="text-[10.5px] font-semibold uppercase tracking-wider opacity-70">
+                                                                        Rekomendasi Produk Pakar
+                                                                    </p>
+                                                                    <p className="font-semibold">
+                                                                        {msg.productName || msg.text || msg.message}
+                                                                    </p>
+                                                                    {msg.productPrice ? (
+                                                                        <p className="text-[12px] opacity-80">
+                                                                            {formatRupiah(msg.productPrice)}
+                                                                            {msg.labelNumber
+                                                                                ? ` · Label ${msg.labelNumber}`
+                                                                                : ''}
+                                                                        </p>
+                                                                    ) : null}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => onNavigatePath('/katalog')}
+                                                                        className="mt-2 inline-flex min-h-[32px] items-center rounded-full bg-[#111111] px-3.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2B2B2B]"
+                                                                    >
+                                                                        Lihat Obat di Katalog
+                                                                    </button>
+                                                                </div>
+                                                            ) : (
+                                                                <>
+                                                                    {msg.title && (
+                                                                        <p className="mb-1 text-[12px] font-semibold">
+                                                                            {msg.title}
+                                                                        </p>
+                                                                    )}
+                                                                    <p>{msg.text || msg.message}</p>
+                                                                </>
                                                             )}
                                                         </div>
 

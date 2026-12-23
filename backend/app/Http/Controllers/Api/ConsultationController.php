@@ -17,6 +17,7 @@ use App\Models\ConsultationMessage;
 use App\Models\ExpertProfile;
 use App\Models\PaymentTransaction;
 use App\Notifications\PlatformStatusNotification;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -75,6 +76,69 @@ class ConsultationController extends Controller
 
         $type = ConsultationType::from($validated['type']);
         $fee = $type === ConsultationType::Hire ? $expert->hire_rate : $expert->chat_rate;
+
+        if ($type === ConsultationType::Chat) {
+            /** @var Consultation|null $existingChat */
+            $existingChat = Consultation::query()
+                ->where('user_id', $user->id)
+                ->where('expert_profile_id', $expert->id)
+                ->where('type', ConsultationType::Chat)
+                ->where('status', ConsultationStatus::Active)
+                ->orderByDesc('updated_at')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($existingChat) {
+                $existingChat = DB::transaction(function () use ($validated, $user, $existingChat): Consultation {
+                    $updates = [];
+                    if (! empty($validated['ai_diagnosis_id']) && ! $existingChat->ai_diagnosis_id) {
+                        $updates['ai_diagnosis_id'] = $validated['ai_diagnosis_id'];
+                    }
+                    if (! empty($validated['notes']) && empty($existingChat->notes)) {
+                        $updates['notes'] = $validated['notes'];
+                    }
+                    if ($updates !== []) {
+                        $existingChat->update($updates);
+                    }
+
+                    if (! empty($validated['ai_diagnosis_id'])) {
+                        $existingChat->messages()->create([
+                            'sender_id' => $user->id,
+                            'sender_role' => 'user',
+                            'message_type' => 'ai_scan_share',
+                            'message' => 'Melampirkan hasil Mora AI Scan untuk ditinjau pakar.',
+                            'ai_diagnosis_id' => $validated['ai_diagnosis_id'],
+                        ]);
+                    }
+
+                    if (! empty($validated['initial_message'])) {
+                        $existingChat->messages()->create([
+                            'sender_id' => $user->id,
+                            'sender_role' => 'user',
+                            'message_type' => 'text',
+                            'message' => $validated['initial_message'],
+                        ]);
+                    }
+
+                    $existingChat->touch();
+
+                    return $existingChat->load([
+                        'user:id,name',
+                        'expertProfile.user:id,name',
+                        'aiDiagnosis.recommendedProducts',
+                        'messages' => fn ($q) => $q->with([
+                            'recommendedProduct:id,name,price,is_medicine',
+                            'recommendedProduct.medicineDetail:id,product_id,doctor_label_number',
+                        ])->orderBy('created_at')->orderBy('id'),
+                    ]);
+                });
+
+                return response()->json([
+                    'data' => new ConsultationResource($existingChat),
+                    'message' => 'Melanjutkan sesi konsultasi chat aktif bersama pakar.',
+                ], 200);
+            }
+        }
 
         $consultation = DB::transaction(function () use ($validated, $user, $expert, $type, $fee): Consultation {
             $consultation = Consultation::query()->create([
@@ -208,6 +272,12 @@ class ConsultationController extends Controller
     {
         Gate::authorize('view', $consultation);
 
+        if (in_array($consultation->status, [ConsultationStatus::Rejected, ConsultationStatus::Cancelled], true)) {
+            return response()->json([
+                'message' => 'Tidak dapat mengirim pesan pada sesi yang telah ditolak atau dibatalkan.',
+            ], 422);
+        }
+
         $validated = $request->validate([
             'message_type' => ['sometimes', 'string', 'in:text,image,ai_scan_share,product_recommendation'],
             'message' => ['required_without_all:attachment,recommended_product_id', 'nullable', 'string', 'max:2000'],
@@ -247,6 +317,32 @@ class ConsultationController extends Controller
             'recommendedProduct.medicineDetail:id,product_id,doctor_label_number',
         ]);
 
+        $consultation->loadMissing(['user', 'expertProfile.user']);
+        $recipient = $senderRole === 'expert' ? $consultation->user : $consultation->expertProfile?->user;
+        if ($recipient && $recipient->id !== $user->id) {
+            $hasUnreadAlert = $recipient->unreadNotifications()
+                ->latest()
+                ->limit(25)
+                ->get(['id', 'data'])
+                ->contains(function ($notification) use ($consultation): bool {
+                    $meta = $notification->data['meta'] ?? [];
+
+                    return ($notification->data['category'] ?? null) === 'consultation'
+                        && ($meta['event'] ?? null) === 'message'
+                        && (int) ($meta['consultation_id'] ?? 0) === $consultation->id;
+                });
+
+            if (! $hasUnreadAlert) {
+                $preview = Str::limit(trim((string) ($message->message ?? 'Mengirim lampiran foto')), 80);
+                $recipient->notify(new PlatformStatusNotification(
+                    title: $senderRole === 'expert' ? 'Balasan Baru dari Ahli Pakar' : 'Pesan Baru dari Pengguna',
+                    message: "{$user->name} ({$consultation->consultation_code}): {$preview}",
+                    category: 'consultation',
+                    meta: ['consultation_id' => $consultation->id, 'event' => 'message'],
+                ));
+            }
+        }
+
         return response()->json([
             'data' => new ConsultationMessageResource($message),
         ], 201);
@@ -257,15 +353,18 @@ class ConsultationController extends Controller
      */
     public function attachment(Consultation $consultation, ConsultationMessage $message): StreamedResponse
     {
+        /** @var FilesystemAdapter $disk */
+        $disk = Storage::disk('local');
+
         if (
             $message->consultation_id !== $consultation->id
             || empty($message->attachment_path)
-            || ! Storage::disk('local')->exists($message->attachment_path)
+            || ! $disk->exists($message->attachment_path)
         ) {
             abort(404);
         }
 
-        return Storage::disk('local')->response($message->attachment_path);
+        return $disk->response($message->attachment_path);
     }
 
     /**
@@ -308,7 +407,22 @@ class ConsultationController extends Controller
             ]);
         });
 
-        $consultation->load(['user:id,name', 'expertProfile.user:id,name']);
+        $consultation->load([
+            'user:id,name',
+            'expertProfile.user:id,name',
+            'aiDiagnosis.recommendedProducts',
+            'messages' => fn ($q) => $q->with([
+                'recommendedProduct:id,name,price,is_medicine',
+                'recommendedProduct.medicineDetail:id,product_id,doctor_label_number',
+            ])->orderBy('created_at')->orderBy('id'),
+        ]);
+
+        $consultation->expertProfile?->user?->notify(new PlatformStatusNotification(
+            title: 'Pembayaran Sesi Diterima',
+            message: "{$request->user()->name} telah melunasi sesi {$consultation->consultation_code}. Sesi kini aktif.",
+            category: 'consultation',
+            meta: ['consultation_id' => $consultation->id],
+        ));
 
         return response()->json([
             'data' => new ConsultationResource($consultation),

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
     EDUCATION_ARTICLES,
     EXPERTS,
@@ -49,21 +49,21 @@ import {
 import Header from './components/Header';
 import MobileBottomNav from './components/MobileBottomNav';
 import HomePage from './components/HomePage';
-import CatalogPage from './components/CatalogPage';
-import ProductDetailPage from './components/ProductDetailPage';
-import CheckoutPage from './components/CheckoutPage';
-import EducationPage from './components/EducationPage';
-import ArticleDetailPage from './components/ArticleDetailPage';
-import ExpertsPage from './components/ExpertsPage';
-import ExpertDetailPage from './components/ExpertDetailPage';
-import ExpertChatPage from './components/ExpertChatPage';
-import LoginPage from './components/LoginPage';
-import RegisterPage from './components/RegisterPage';
-import MoraAiPage from './components/MoraAiPage';
-import SellerDashboardPage from './components/SellerDashboardPage';
-import UserOrdersPage from './components/UserOrdersPage';
-import ExpertDashboardPage from './components/ExpertDashboardPage';
-import AdminDashboardPage from './components/AdminDashboardPage';
+const CatalogPage = lazy(() => import('./components/CatalogPage'));
+const ProductDetailPage = lazy(() => import('./components/ProductDetailPage'));
+const CheckoutPage = lazy(() => import('./components/CheckoutPage'));
+const EducationPage = lazy(() => import('./components/EducationPage'));
+const ArticleDetailPage = lazy(() => import('./components/ArticleDetailPage'));
+const ExpertsPage = lazy(() => import('./components/ExpertsPage'));
+const ExpertDetailPage = lazy(() => import('./components/ExpertDetailPage'));
+const ExpertChatPage = lazy(() => import('./components/ExpertChatPage'));
+const LoginPage = lazy(() => import('./components/LoginPage'));
+const RegisterPage = lazy(() => import('./components/RegisterPage'));
+const MoraAiPage = lazy(() => import('./components/MoraAiPage'));
+const SellerDashboardPage = lazy(() => import('./components/SellerDashboardPage'));
+const UserOrdersPage = lazy(() => import('./components/UserOrdersPage'));
+const ExpertDashboardPage = lazy(() => import('./components/ExpertDashboardPage'));
+const AdminDashboardPage = lazy(() => import('./components/AdminDashboardPage'));
 import { CameraIcon, ChatIcon, CheckIcon, CloseIcon, UserIcon } from './components/Icons';
 import { ProductVisual } from './components/ProductVisuals';
 import {
@@ -123,7 +123,7 @@ function resolveArticleSlugFromPath(pathname) {
 
 function resolveChatLaunchFromLocation(rawPath = null) {
     if (typeof window === 'undefined' && !rawPath) {
-        return { expertId: null, attachedScanLabel: '' };
+        return { expertId: null, consultationId: null, attachedScanLabel: '' };
     }
     const queryString = rawPath
         ? rawPath.includes('?')
@@ -132,9 +132,12 @@ function resolveChatLaunchFromLocation(rawPath = null) {
         : window.location.search || '';
     const params = new URLSearchParams(queryString);
     const expertParam = params.get('expert');
+    const consultationParam = params.get('consultation');
     const scanParam = params.get('scan') || '';
     return {
         expertId: expertParam && /^\d+$/.test(expertParam) ? Number(expertParam) : expertParam || null,
+        consultationId:
+            consultationParam && /^\d+$/.test(consultationParam) ? Number(consultationParam) : null,
         attachedScanLabel: scanParam,
     };
 }
@@ -199,7 +202,7 @@ export default function App() {
     const [selectedSellerTypes, setSelectedSellerTypes] = useState([]);
     const [onlyNewFilter, setOnlyNewFilter] = useState(false);
     const [quickPetFilter, setQuickPetFilter] = useState('');
-    const [maxPrice, setMaxPrice] = useState(500000);
+    const [maxPrice, setMaxPrice] = useState(null);
     const [isCatalogLoading, setIsCatalogLoading] = useState(false);
 
     // Interactive user states
@@ -300,10 +303,13 @@ export default function App() {
         }
     };
 
-    const openExpertChatPage = (expert = null, attachedScanLabel = '') => {
+    const openExpertChatPage = (expert = null, attachedScanLabel = '', consultationId = null) => {
         const params = new URLSearchParams();
         if (expert?.id) {
             params.set('expert', String(expert.id));
+        }
+        if (consultationId) {
+            params.set('consultation', String(consultationId));
         }
         if (attachedScanLabel) {
             params.set('scan', attachedScanLabel);
@@ -312,6 +318,7 @@ export default function App() {
 
         setChatLaunch({
             expertId: expert?.id || null,
+            consultationId: consultationId || null,
             attachedScanLabel: attachedScanLabel || '',
         });
 
@@ -548,6 +555,13 @@ export default function App() {
 
     const publicProducts = useMemo(() => products.filter((p) => !p.isSuspended), [products]);
 
+    const sliderMaxPrice = useMemo(() => {
+        const highest = publicProducts.reduce((max, p) => Math.max(max, Number(p.price) || 0), 0);
+        return Math.max(500000, Math.ceil(highest / 50000) * 50000);
+    }, [publicProducts]);
+
+    const effectiveMaxPrice = maxPrice ?? sliderMaxPrice;
+
     const filteredProducts = useMemo(() => {
         return publicProducts.filter((product) => {
             if (searchQuery.trim()) {
@@ -581,7 +595,7 @@ export default function App() {
             }
 
             if (onlyNewFilter && !product.isNew) return false;
-            if (product.price > maxPrice) return false;
+            if (product.price > effectiveMaxPrice) return false;
 
             return true;
         });
@@ -593,7 +607,7 @@ export default function App() {
         quickPetFilter,
         selectedSellerTypes,
         onlyNewFilter,
-        maxPrice,
+        effectiveMaxPrice,
     ]);
 
     const handleResetAllFilters = () => {
@@ -604,7 +618,7 @@ export default function App() {
             setSelectedSellerTypes([]);
             setOnlyNewFilter(false);
             setQuickPetFilter('');
-            setMaxPrice(500000);
+            setMaxPrice(null);
         });
     };
 
@@ -1465,7 +1479,14 @@ export default function App() {
                 />
             )}
 
-            {activePage === 'seller-dashboard' ? (
+            <Suspense
+                fallback={
+                    <div className="flex min-h-[60dvh] w-full items-center justify-center bg-white px-4 text-[13px] font-medium text-[#595959]">
+                        Memuat halaman Animora...
+                    </div>
+                }
+            >
+                {activePage === 'seller-dashboard' ? (
                 canAccessSellerDashboard ? (
                     <SellerDashboardPage
                         allProducts={products}
@@ -1499,6 +1520,8 @@ export default function App() {
                         currentUser={currentUser}
                         allProducts={publicProducts}
                         initialDashboard={expertDashboardData}
+                        onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
+                        onDashboardLoaded={setExpertDashboardData}
                         onNavigatePath={navigateToPath}
                         onLogout={handleLogout}
                     />
@@ -1588,6 +1611,7 @@ export default function App() {
                         experts={experts}
                         currentUser={currentUser}
                         initialExpertId={chatLaunch.expertId}
+                        initialConsultationId={chatLaunch.consultationId}
                         initialScanLabel={chatLaunch.attachedScanLabel}
                         onBackToExperts={() => navigateToPath('/pakar')}
                         onNavigatePath={navigateToPath}
@@ -1711,7 +1735,9 @@ export default function App() {
                                               : 'orders'
                                     }
                                     onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
-                                    onOpenExpertChat={(expert) => openExpertChatPage(expert)}
+                                    onOpenExpertChat={(expert, consultationId) =>
+                                        openExpertChatPage(expert, '', consultationId)
+                                    }
                                     onSaveAddress={handleSaveAddress}
                                     onDeleteAddress={handleDeleteAddress}
                                     onSetDefaultAddress={handleSetDefaultAddress}
@@ -1823,6 +1849,7 @@ export default function App() {
                             <CatalogPage
                                 allProducts={publicProducts}
                                 filteredProducts={filteredProducts}
+                                catalogFilters={catalogFilters}
                                 isLoading={isCatalogLoading}
                                 selectedCategories={selectedCategories}
                                 onToggleCategory={(cat) => setSelectedCategories((prev) => toggleListItem(prev, cat))}
@@ -1836,9 +1863,10 @@ export default function App() {
                                 selectedSellerTypes={selectedSellerTypes}
                                 onToggleSellerType={(type) => setSelectedSellerTypes((prev) => toggleListItem(prev, type))}
                                 onResetSellerTypes={() => setSelectedSellerTypes([])}
-                                maxPrice={maxPrice}
+                                maxPrice={effectiveMaxPrice}
+                                sliderMaxPrice={sliderMaxPrice}
                                 onMaxPriceChange={setMaxPrice}
-                                onResetPrice={() => setMaxPrice(500000)}
+                                onResetPrice={() => setMaxPrice(null)}
                                 onResetAll={handleResetAllFilters}
                                 wishlistIds={wishlistIds}
                                 onToggleWishlist={handleToggleWishlist}
@@ -2009,6 +2037,7 @@ export default function App() {
                     </footer>
                 </>
             )}
+            </Suspense>
 
             {!isStandalonePage && (
                 <MobileBottomNav

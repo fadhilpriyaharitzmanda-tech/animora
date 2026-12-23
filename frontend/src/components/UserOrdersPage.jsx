@@ -43,7 +43,9 @@ const STATUS_LABEL = {
 const CONSULTATION_STATUS_LABEL = {
     pengajuan: 'Menunggu Persetujuan Pakar',
     disetujui_pakar: 'Disetujui Pakar · Siap Dibayar',
+    pembayaran: 'Menunggu Pembayaran',
     menunggu_pembayaran: 'Menunggu Pembayaran',
+    berjalan: 'Sesi Aktif',
     aktif: 'Sesi Aktif',
     selesai: 'Selesai',
     ditolak: 'Ditolak',
@@ -897,13 +899,23 @@ export default function UserOrdersPage({
                                 Pantau persetujuan Hire oleh Ahli Pakar dan selesaikan pembayaran sesi di sini.
                             </p>
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => onNavigatePath('/pakar')}
-                            className="min-h-[38px] rounded-full border border-[#E5E5E5] bg-white px-4 text-[12px] font-semibold text-[#111111] hover:border-[#111111]"
-                        >
-                            Cari Ahli Pakar
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={loadConsultations}
+                                disabled={loadingConsultations}
+                                className="min-h-[38px] rounded-full border border-[#E5E5E5] bg-white px-4 text-[12px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-60"
+                            >
+                                {loadingConsultations ? 'Memuat...' : 'Muat Ulang'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => onNavigatePath('/pakar')}
+                                className="min-h-[38px] rounded-full border border-[#E5E5E5] bg-white px-4 text-[12px] font-semibold text-[#111111] hover:border-[#111111]"
+                            >
+                                Cari Ahli Pakar
+                            </button>
+                        </div>
                     </div>
 
                     {loadingConsultations ? (
@@ -932,7 +944,12 @@ export default function UserOrdersPage({
                                 const canPayHire =
                                     c.type === 'hire' &&
                                     c.paymentStatus !== 'paid' &&
-                                    (c.status === 'disetujui_pakar' || c.status === 'menunggu_pembayaran');
+                                    (c.status === 'disetujui_pakar' ||
+                                        c.status === 'pembayaran' ||
+                                        c.status === 'menunggu_pembayaran');
+                                const canOpenChat =
+                                    c.type === 'chat' ||
+                                    (c.type === 'hire' && (c.status === 'berjalan' || c.status === 'selesai'));
                                 const isPaying = payingConsultationId === c.id;
 
                                 return (
@@ -992,13 +1009,13 @@ export default function UserOrdersPage({
                                                             : `Bayar Biaya Hire (${formatRupiah(c.fee)})`}
                                                     </button>
                                                 )}
-                                                {c.type === 'chat' && (
+                                                {canOpenChat && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => onOpenExpertChat?.(c.expert)}
+                                                        onClick={() => onOpenExpertChat?.(c.expert, c.id)}
                                                         className="min-h-[38px] rounded-full border border-[#E5E5E5] bg-white px-4 text-[12px] font-semibold text-[#111111] hover:border-[#111111]"
                                                     >
-                                                        Buka Ruang Chat
+                                                        {c.type === 'hire' ? 'Buka Chat Sesi' : 'Buka Ruang Chat'}
                                                     </button>
                                                 )}
                                             </div>

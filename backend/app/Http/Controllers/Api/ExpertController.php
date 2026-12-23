@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\ConsultationStatus;
 use App\Enums\ConsultationType;
+use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ConsultationResource;
 use App\Http\Resources\ExpertResource;
@@ -84,6 +85,8 @@ class ExpertController extends Controller
         }
 
         $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'min:2', 'max:120'],
+            'specialty' => ['sometimes', 'string', 'min:2', 'max:150'],
             'bio' => ['sometimes', 'string', 'max:2000'],
             'schedule_summary' => ['sometimes', 'string', 'max:150'],
             'chat_rate' => ['sometimes', 'integer', 'min:0'],
@@ -91,7 +94,19 @@ class ExpertController extends Controller
             'is_available' => ['sometimes', 'boolean'],
         ]);
 
-        $profile->update($validated);
+        if (isset($validated['name'])) {
+            $request->user()->update(['name' => trim($validated['name'])]);
+            unset($validated['name']);
+        }
+
+        if (isset($validated['specialty'])) {
+            $validated['specialty'] = trim($validated['specialty']);
+        }
+
+        if ($validated !== []) {
+            $profile->update($validated);
+        }
+
         $profile->load(['user:id,name', 'petTypes:id,name']);
         $cache->forgetExperts();
 
@@ -124,7 +139,7 @@ class ExpertController extends Controller
             meta: ['consultation_id' => $consultation->id],
         ));
 
-        $consultation->load(['user:id,name', 'expertProfile.user:id,name']);
+        $this->loadConsultationRelations($consultation);
 
         return response()->json([
             'data' => new ConsultationResource($consultation),
@@ -160,7 +175,7 @@ class ExpertController extends Controller
             meta: ['consultation_id' => $consultation->id],
         ));
 
-        $consultation->load(['user:id,name', 'expertProfile.user:id,name']);
+        $this->loadConsultationRelations($consultation);
 
         return response()->json([
             'data' => new ConsultationResource($consultation),
@@ -169,18 +184,39 @@ class ExpertController extends Controller
     }
 
     /**
-     * Transition an approved hire booking into an active session.
+     * Transition a paid and approved hire booking into an active session.
      */
     public function startConsultation(Consultation $consultation): JsonResponse
     {
         Gate::authorize('manageAsExpert', $consultation);
+
+        if ($consultation->status === ConsultationStatus::Active) {
+            $this->loadConsultationRelations($consultation);
+
+            return response()->json([
+                'data' => new ConsultationResource($consultation),
+                'message' => 'Sesi pendampingan sudah aktif.',
+            ]);
+        }
+
+        if (! in_array($consultation->status, [ConsultationStatus::ApprovedByExpert, ConsultationStatus::AwaitingPayment], true)) {
+            return response()->json([
+                'message' => 'Sesi hanya dapat dimulai setelah pengajuan disetujui.',
+            ], 422);
+        }
+
+        if ($consultation->payment_status !== PaymentStatus::Paid) {
+            return response()->json([
+                'message' => 'Menunggu pembayaran user sebelum sesi pendampingan dapat dimulai.',
+            ], 422);
+        }
 
         $consultation->update([
             'status' => ConsultationStatus::Active,
             'started_at' => $consultation->started_at ?? now(),
         ]);
 
-        $consultation->load(['user:id,name', 'expertProfile.user:id,name']);
+        $this->loadConsultationRelations($consultation);
 
         return response()->json([
             'data' => new ConsultationResource($consultation),
@@ -195,16 +231,46 @@ class ExpertController extends Controller
     {
         Gate::authorize('manageAsExpert', $consultation);
 
+        if ($consultation->status !== ConsultationStatus::Active) {
+            return response()->json([
+                'message' => 'Hanya sesi yang sedang berjalan yang dapat ditandai selesai.',
+            ], 422);
+        }
+
         $consultation->update([
             'status' => ConsultationStatus::Completed,
             'ended_at' => now(),
         ]);
 
-        $consultation->load(['user:id,name', 'expertProfile.user:id,name']);
+        $consultation->loadMissing('user');
+        $consultation->user?->notify(new PlatformStatusNotification(
+            title: 'Sesi Konsultasi Selesai',
+            message: "Sesi {$consultation->consultation_code} telah ditandai selesai oleh Ahli Pakar.",
+            category: 'consultation',
+            meta: ['consultation_id' => $consultation->id],
+        ));
+
+        $this->loadConsultationRelations($consultation);
 
         return response()->json([
             'data' => new ConsultationResource($consultation),
             'message' => 'Sesi konsultasi pakar ditandai selesai.',
+        ]);
+    }
+
+    /**
+     * Eager load consistent consultation details and messages for expert dashboard responses.
+     */
+    private function loadConsultationRelations(Consultation $consultation): void
+    {
+        $consultation->load([
+            'user:id,name',
+            'expertProfile.user:id,name',
+            'aiDiagnosis.recommendedProducts',
+            'messages' => fn ($q) => $q->with([
+                'recommendedProduct:id,name,price,is_medicine',
+                'recommendedProduct.medicineDetail:id,product_id,doctor_label_number',
+            ])->orderBy('created_at')->orderBy('id'),
         ]);
     }
 }

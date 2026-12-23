@@ -658,4 +658,89 @@ class ConsultationAndAiScanTest extends TestCase
         // Signed URL streams the stored file cleanly.
         $this->get($signedUrl)->assertOk();
     }
+
+    public function test_expert_dashboard_syncs_reused_chat_enforces_hire_state_and_updates_name_and_specialty(): void
+    {
+        Notification::fake();
+
+        $customer = User::factory()->create(['name' => 'Rina Pemilik']);
+        $expertUser = User::factory()->expert()->create(['name' => 'drh. Nadia Lama']);
+        $expert = ExpertProfile::factory()->create([
+            'user_id' => $expertUser->id,
+            'specialty' => 'Dokter Umum',
+            'chat_rate' => 45000,
+            'hire_rate' => 185000,
+        ]);
+
+        // Creating a second chat with the same expert while active reuses the single DM thread.
+        $first = $this->actingAs($customer, 'api')
+            ->postJson('/api/consultations', [
+                'expert_profile_id' => $expert->id,
+                'type' => 'chat',
+                'pet_name_type' => 'Milo (Kucing)',
+                'initial_message' => 'Halo dok, kulit Milo kemerahan.',
+            ])
+            ->assertCreated();
+
+        $chatId = (int) $first->json('data.id');
+
+        $second = $this->actingAs($customer, 'api')
+            ->postJson('/api/consultations', [
+                'expert_profile_id' => $expert->id,
+                'type' => 'chat',
+                'pet_name_type' => 'Milo (Kucing)',
+                'initial_message' => 'Saya tambah info, mulai kemarin sore.',
+            ])
+            ->assertOk();
+
+        $this->assertSame($chatId, (int) $second->json('data.id'));
+
+        $this->actingAs($expertUser, 'api')
+            ->getJson('/api/expert/dashboard')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.chats')
+            ->assertJsonPath('data.chats.0.unread', 2)
+            ->assertJsonPath('data.chats.0.userName', 'Rina Pemilik');
+
+        // Expert cannot start an unpaid hire or complete an unstarted hire.
+        $hire = $this->actingAs($customer, 'api')
+            ->postJson('/api/consultations', [
+                'expert_profile_id' => $expert->id,
+                'type' => 'hire',
+                'pet_name_type' => 'Milo (Kucing)',
+                'scheduled_at' => now()->addDays(2)->toIso8601String(),
+            ])
+            ->assertCreated();
+
+        $hireId = (int) $hire->json('data.id');
+
+        $this->actingAs($expertUser, 'api')
+            ->postJson("/api/expert/consultations/{$hireId}/approve")
+            ->assertOk();
+
+        $this->actingAs($expertUser, 'api')
+            ->postJson("/api/expert/consultations/{$hireId}/start")
+            ->assertUnprocessable();
+
+        $this->actingAs($expertUser, 'api')
+            ->postJson("/api/expert/consultations/{$hireId}/complete")
+            ->assertUnprocessable();
+
+        // Expert profile update persists name and specialty to database.
+        $this->actingAs($expertUser, 'api')
+            ->putJson('/api/expert/profile', [
+                'name' => 'drh. Nadia Baru',
+                'specialty' => 'Dermatologi Hewan',
+                'chat_rate' => 55000,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'drh. Nadia Baru')
+            ->assertJsonPath('data.specialty', 'Dermatologi Hewan')
+            ->assertJsonPath('data.chatRate', 55000);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $expertUser->id,
+            'name' => 'drh. Nadia Baru',
+        ]);
+    }
 }
